@@ -28,6 +28,8 @@ version on CocoaPods trunk.
   your libraries can't be built, stay on 7.x until it can.
 - **Expo apps** keep customerio-reactnative 7.x until a customerio-expo-plugin release supports
   Expo's SwiftPM preview (`experiments.swiftPackageManager`, Expo SDK 58+).
+- **Apps using React Native Firebase** keep 7.x for now. React Native Firebase (27.2) ships no
+  `Package.swift` and mixes Swift with Objective-C, so React Native's SwiftPM mode can't build it.
 
 ## 1. Update the package
 
@@ -56,9 +58,9 @@ customerio_live_activities_enabled=true
 ```
 
 The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1` turn a module on.
-A module that is off is still callable from JavaScript: location and geofence calls do nothing and log
-a warning in development builds, and live activity calls reject with `live_activity_module_unavailable`,
-as in 7.x without the subspec.
+A module that is off is still callable from JavaScript, as in 7.x without the subspec: location and
+geofence calls do nothing, without an error or a warning, and live activity calls reject with
+`live_activity_module_unavailable`.
 
 ## 3. Convert the app to SwiftPM mode
 
@@ -78,12 +80,13 @@ node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --pr
 
 Then:
 
-- **Keep `ios/Podfile`.** React Native's CLI finds the iOS project through it. `spm add` leaves a
-  stripped version; CocoaPods doesn't run anymore.
+- **Keep an `ios/Podfile`, but only as a placeholder.** React Native's CLI finds the iOS project
+  through it. The version `spm add` leaves isn't valid Ruby, so replace its contents with a comment
+  saying the app uses SwiftPM mode; CocoaPods doesn't run anymore.
 - **Remove the Customer.io pod lines** (`customerio-reactnative`, `customerio-reactnative-richpush`,
   `CustomerIOLiveActivities*`) and any `post_install` code you added for this SDK.
-- **Use the project, not the workspace.** Build `ios/YourApp.xcodeproj`; there's no
-  `.xcworkspace` anymore.
+- **Delete `ios/YourApp.xcworkspace`** if CocoaPods created one. `spm add --deintegrate` leaves it,
+  and `npx react-native run-ios` picks a workspace over the project. Build `ios/YourApp.xcodeproj`.
 - **Exclude `ios/build` from TypeScript and ESLint.** SwiftPM mode links native library sources into
   `ios/build/generated`, and tools that walk the app would check them. For example, in
   `tsconfig.json`: `"exclude": ["**/node_modules", "ios/build"]`.
@@ -113,10 +116,9 @@ The extension code doesn't change.
 The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and brings no
 Firebase of its own. APN apps get no Firebase.
 
-- If your app uses React Native Firebase, it already brings FirebaseMessaging. Add nothing. (7.x's
-  `fcm-core` subspec existed for this case; 8.0 always works this way.)
-- Otherwise add `https://github.com/firebase/firebase-ios-sdk` in **File > Add Package Dependencies**
-  and add **FirebaseMessaging** to your app target.
+Add `https://github.com/firebase/firebase-ios-sdk` in **File > Add Package Dependencies** and add
+**FirebaseMessaging** to your app target. (Apps that get Firebase from React Native Firebase stay on
+7.x for now; see "Before you start".)
 
 Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at launch, as in 7.x.
 
@@ -126,10 +128,11 @@ Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the ap
 npx react-native run-ios
 ```
 
-React Native re-syncs its packages from an Xcode build phase when dependencies change. After you change
-a module switch in `gradle.properties`, run `npx react-native spm update`, or build twice: Xcode
-resolves packages before the sync runs, so the first build still uses the old modules and reports
-"its Swift package changed during this build".
+After you change a module switch in `gradle.properties`, run `npx react-native spm update` before
+building. React Native also re-syncs from an Xcode build phase when an existing `gradle.properties`
+changes, but Xcode resolves packages before that phase runs: that build still uses the old modules and
+reports "its Swift package changed during this build", and the next build uses the new ones. React
+Native 0.88 doesn't notice a `gradle.properties` created after the last sync at all.
 
 ### CI
 

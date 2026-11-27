@@ -52,8 +52,9 @@ The SDK installs through React Native's Swift Package Manager mode. Every native
 to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
 [migration guide](docs/migrate-7-to-8.md).
 
-1. Convert the app once, then commit the changes to the Xcode project. Keep `ios/Podfile`: React
-   Native's CLI finds the iOS project through it.
+1. Convert the app once, then commit the changes to the Xcode project. React Native's CLI finds the
+   iOS project through `ios/Podfile`, so keep one with only a comment in it (the version this command
+   leaves isn't valid Ruby), and delete any CocoaPods `ios/YourApp.xcworkspace`.
 
    ```bash
    npx react-native spm add --deintegrate
@@ -76,9 +77,9 @@ to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
    **MessagingPushFCM** to the Notification Service Extension target, and **LiveActivities_Attributes**
    and **LiveActivities_Templates** to the widget target.
 
-Both push providers are linked; the AppDelegate picks one. FCM apps add FirebaseMessaging to the app
-target, from `https://github.com/firebase/firebase-ios-sdk` or through React Native Firebase. APN apps
-get no Firebase.
+Both push providers are linked; the AppDelegate picks one. FCM apps add FirebaseMessaging from
+`https://github.com/firebase/firebase-ios-sdk` to the app target. APN apps get no Firebase. React Native
+Firebase doesn't build in React Native's Swift Package Manager mode yet, so apps using it stay on 7.x.
 
 ---
 
@@ -185,10 +186,10 @@ This release's compatibility scope is one simultaneous window scene. Multiple si
 ### iOS FCM
 
 The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and adds no
-Firebase of its own. Add FirebaseMessaging to the app target once: from
-`https://github.com/firebase/firebase-ios-sdk`, or by installing `@react-native-firebase/messaging`
-with `@react-native-firebase/app`, which bring it in. Without FirebaseMessaging in the app,
-`MessagingPushFCM.initialize` stops the app at launch.
+Firebase of its own. Add FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the
+app target. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at launch.
+React Native Firebase (27.2) doesn't build in React Native's Swift Package Manager mode, so apps using
+it stay on 7.x, whose `fcm-core` subspec works with it.
 
 ---
 

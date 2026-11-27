@@ -286,7 +286,7 @@ describe('plugin', () => {
     expect(manifest()).toContain('location: on, geofence: off');
   });
 
-  it('fails the Xcode build that changes the manifest, and only that build', () => {
+  it('reports an error in the Xcode build that changes the manifest, and only that build', () => {
     const errors = () => logs.filter((line) => line.startsWith('error:'));
     const xcode = { ACTION: 'build' };
 

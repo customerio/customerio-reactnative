@@ -3,7 +3,7 @@
 # This script sets up a fresh local dev environment for the example apps.
 #
 # If invoked while an existing setup exists, it will wipe out all
-# installed node modules and pods, and re-install them.
+# installed node modules and generated iOS packages, and re-install them.
 
 # Use script: ./scripts/clean_all.sh
 
@@ -36,11 +36,8 @@ clean_up() {
   rm -rf android/build
 
   cd "$EXAMPLES_DIR"
-  # Clean up the example ios app
-  rm -rf ios/Pods
+  # Clean up the example ios app (React Native's generated Swift packages live in ios/build)
   rm -rf ios/build
-  rm -f ios/Podfile.lock
-  rm -rf ios/SampleApp.xcworkspace
   rm -rf ios/.xcode.env.local
 
   # Clean up gem files
