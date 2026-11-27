@@ -64,7 +64,6 @@ def remove_package(project, url)
 end
 
 def add_package(project, url, requirement)
-  remove_package(project, url)
   package = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
   package.repositoryURL = url
   package.requirement = requirement

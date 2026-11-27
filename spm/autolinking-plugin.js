@@ -62,7 +62,7 @@ const BASE_PRODUCTS = [
 
 /**
  * Parses a Java properties file, the format of gradle.properties: `key=value`, `key: value` or
- * `key value`, `#` and `!` comments, and backslash line continuations.
+ * `key value`, `#` and `!` comments, backslash line continuations and escapes.
  */
 function parseProperties(text) {
   const properties = {};
@@ -93,7 +93,13 @@ function parseProperties(text) {
     if (match == null) {
       continue;
     }
-    const unescape = (value) => value.replace(/\\(.)/g, '$1');
+    // Java's escapes: \t \n \r \f, \uXXXX, and a backslash before any other character drops it.
+    const unescape = (value) =>
+      value.replace(/\\(u[0-9A-Fa-f]{4}|.)/g, (_, escape) =>
+        escape.length === 5
+          ? String.fromCharCode(parseInt(escape.slice(1), 16))
+          : ({ t: '\t', n: '\n', r: '\r', f: '\f' }[escape] ?? escape)
+      );
     properties[unescape(match[1])] = unescape(match[2]);
   }
   return properties;

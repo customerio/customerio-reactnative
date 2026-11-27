@@ -34,6 +34,7 @@ describe('parseProperties', () => {
         'e=line \\',
         '   continued',
         'f\\=g=escaped',
+        'h=tr\\u0075e\\tx',
         '',
       ].join('\r\n')
     );
@@ -44,6 +45,7 @@ describe('parseProperties', () => {
       'd': 'four  ',
       'e': 'line continued',
       'f=g': 'escaped',
+      'h': 'true\tx',
     });
   });
 });

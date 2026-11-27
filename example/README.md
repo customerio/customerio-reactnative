@@ -164,7 +164,8 @@ The iOS app builds with React Native's Swift Package Manager mode and supports b
   React Native's Swift packages, including the SDK's (see the SDK's `spm/autolinking-plugin.js`).
 - `ios/Podfile` holds no pods; React Native's CLI finds the iOS project through it.
 - `@react-native-async-storage/async-storage` has no Swift Package Manager support, so iOS keeps the
-  app's settings through React Native's `Settings` module (`src/services/storage.ts`).
+  app's settings through React Native's `Settings` module (`src/services/storage.ts`). An iOS install
+  upgraded from a 7.x build of the sample starts at Login with default settings.
 
 ```bash
 cd customerio-reactnative/example

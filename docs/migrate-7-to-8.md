@@ -59,8 +59,8 @@ customerio_live_activities_enabled=true
 
 The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1` turn a module on.
 A module that is off is still callable from JavaScript, as in 7.x without the subspec: location and
-geofence calls do nothing, without an error or a warning, and live activity calls reject with
-`live_activity_module_unavailable`.
+geofence calls do nothing, without an error or a warning; the live activity `start`, `update` and `end`
+calls reject with `live_activity_module_unavailable`, and `handleWidgetUrl` returns the URL unchanged.
 
 ## 3. Convert the app to SwiftPM mode
 
@@ -88,9 +88,10 @@ On React Native 0.89:
 
 Then:
 
-- **Keep an `ios/Podfile`, but only as a placeholder.** React Native's CLI finds the iOS project
-  through it. The version `spm add` leaves isn't valid Ruby, so replace its contents with a comment
-  saying the app uses SwiftPM mode; CocoaPods doesn't run anymore.
+- **On React Native 0.88, keep an `ios/Podfile` as a placeholder.** React Native's CLI finds the iOS
+  project through it. The version `spm add` leaves isn't valid Ruby, so replace its contents with a
+  comment saying the app uses SwiftPM mode. (On 0.89, `spm add` leaves the Podfile as it was.)
+  CocoaPods doesn't run anymore.
 - **Remove the Customer.io pod lines** (`customerio-reactnative`, `customerio-reactnative-richpush`,
   `CustomerIOLiveActivities*`) and any `post_install` code you added for this SDK.
 - **Delete `ios/YourApp.xcworkspace`** if CocoaPods created one. `spm add --deintegrate` leaves it,
@@ -99,15 +100,16 @@ Then:
   `ios/build/generated`, and tools that walk the app would check them. For example, in
   `tsconfig.json`: `"exclude": ["**/node_modules", "ios/build"]`.
 
-Your Swift code doesn't change: `import customerio_reactnative`, `import CioMessagingPushAPN` or
-`import CioMessagingPushFCM` work as before.
+Your Customer.io Swift code doesn't change: `import customerio_reactnative`,
+`import CioMessagingPushAPN` or `import CioMessagingPushFCM` work as before. In FCM apps, if
+`import Firebase` doesn't compile with Firebase's Swift package, import `FirebaseCore` and
+`FirebaseMessaging` instead, as the example app does.
 
 ## 4. Add customerio-ios to your app extensions
 
 React Native's packages reach your app target only, so app extensions add customerio-ios themselves.
 In Xcode, open **File > Add Package Dependencies**, enter
-`https://github.com/customerio/customerio-ios.git` (with `.git`, the URL the SDK's package uses, so
-SwiftPM sees one package), and choose **Up to Next Major Version** from the version in
+`https://github.com/customerio/customerio-ios.git`, and choose **Up to Next Major Version** from the version in
 `node_modules/customerio-reactnative/package.json` (`cioNativeiOSSdkVersion`, for example `5.3.1`).
 The SDK pins that exact version, and SwiftPM resolves your range to it.
 

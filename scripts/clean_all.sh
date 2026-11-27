@@ -36,8 +36,12 @@ clean_up() {
   rm -rf android/build
 
   cd "$EXAMPLES_DIR"
-  # Clean up the example ios app (React Native's generated Swift packages live in ios/build)
+  # Clean up the example ios app (React Native's generated Swift packages live in ios/build). The
+  # CocoaPods files only exist in checkouts set up before 8.0; `run-ios` would pick that workspace.
+  rm -rf ios/Pods
   rm -rf ios/build
+  rm -f ios/Podfile.lock
+  rm -rf ios/SampleApp.xcworkspace
   rm -rf ios/.xcode.env.local
 
   # Clean up gem files
