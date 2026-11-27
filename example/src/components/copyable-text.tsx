@@ -7,7 +7,7 @@ import {
   Text,
   TouchableOpacity,
 } from 'react-native';
-import Snackbar from 'react-native-snackbar';
+import { showMessage } from 'react-native-flash-message';
 import { Colors } from '../colors';
 import { BodyText } from './text';
 interface Props extends React.ComponentProps<typeof Text> {
@@ -20,9 +20,9 @@ export const CopyableText = (props: Props) => {
       style={styles.container}
       onPress={() => {
         Clipboard.setString(props.children?.toString() || '');
-        Snackbar.show({
-          text: `Copied to clipboard: ${props.children}`,
-          duration: Snackbar.LENGTH_SHORT,
+        showMessage({
+          message: `Copied to clipboard: ${props.children}`,
+          type: 'info',
         });
       }}
     >
@@ -32,7 +32,7 @@ export const CopyableText = (props: Props) => {
         tintColor={Colors.bodyText}
       />
       <ScrollView directionalLockEnabled={true} horizontal={true}>
-        <BodyText lineBreakMode="tail" numberOfLines={1} {...props} />
+        <BodyText ellipsizeMode="tail" numberOfLines={1} {...props} />
       </ScrollView>
     </TouchableOpacity>
   );

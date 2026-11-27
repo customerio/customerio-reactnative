@@ -250,7 +250,7 @@ jobs:
             echo "📝 Updating iOS SDK version to $IOS_VERSION"
             # Update the cioNativeiOSSdkVersion in package.json
             sed -i "s/\"cioNativeiOSSdkVersion\": *\".*\"/\"cioNativeiOSSdkVersion\": \"= $IOS_VERSION\"/" package.json
-            echo "✅ iOS version updated in package.json; the sample Podfile reads this value directly"
+            echo "✅ iOS version updated in package.json; the SwiftPM plugin and the sample app setup read this value directly"
           fi
           
           # Update Android version if needed  

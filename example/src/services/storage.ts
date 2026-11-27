@@ -1,5 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from '@utils';
+import { Platform, Settings } from 'react-native';
 import {
   CioConfig,
   CioLocationTrackingMode,
@@ -11,6 +11,34 @@ import { Env } from '../env';
 
 const USER_STORAGE_KEY = 'user';
 const CIO_CONFIG_STORAGE_KEY = 'cioConfig';
+
+type KeyValueStore = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+  clear(): Promise<void>;
+};
+
+// On iOS the app keeps its two values in NSUserDefaults through React Native's built-in Settings
+// module. async-storage ships no Swift Package Manager support, which iOS builds now need, so
+// react-native.config.js turns off its iOS autolinking. Android keeps AsyncStorage, loaded only
+// there because the package throws on import when its native module is missing.
+const keyValueStore: KeyValueStore =
+  Platform.OS === 'ios'
+    ? {
+        getItem: async (key) => {
+          const value: unknown = Settings.get(key);
+          return typeof value === 'string' ? value : null;
+        },
+        setItem: async (key, value) => Settings.set({ [key]: value }),
+        removeItem: async (key) => Settings.set({ [key]: null }),
+        clear: async () =>
+          Settings.set({
+            [USER_STORAGE_KEY]: null,
+            [CIO_CONFIG_STORAGE_KEY]: null,
+          }),
+      }
+    : require('@react-native-async-storage/async-storage').default;
 
 type Config = Partial<CioConfig>;
 
@@ -59,8 +87,8 @@ export class Storage {
   };
 
   private readonly loadFromStorage = async () => {
-    const userJsonPayload = await AsyncStorage.getItem(USER_STORAGE_KEY);
-    const cioConfigJsonPayload = await AsyncStorage.getItem(
+    const userJsonPayload = await keyValueStore.getItem(USER_STORAGE_KEY);
+    const cioConfigJsonPayload = await keyValueStore.getItem(
       CIO_CONFIG_STORAGE_KEY
     );
 
@@ -77,18 +105,18 @@ export class Storage {
   };
 
   readonly setUser = async (user: User) => {
-    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    await keyValueStore.setItem(USER_STORAGE_KEY, JSON.stringify(user));
     this.user = user;
   };
 
   readonly removeUser = async () => {
     this.user = null;
-    await AsyncStorage.removeItem(USER_STORAGE_KEY);
+    await keyValueStore.removeItem(USER_STORAGE_KEY);
   };
 
   readonly setCioConfig = async (cioConfig: CioConfig) => {
     this.config = cioConfig as Config;
-    await AsyncStorage.setItem(
+    await keyValueStore.setItem(
       CIO_CONFIG_STORAGE_KEY,
       JSON.stringify(this.config)
     );
@@ -109,13 +137,13 @@ export class Storage {
       cdnHost: this.config?.cdnHost,
     };
 
-    await AsyncStorage.setItem(
+    await keyValueStore.setItem(
       CIO_CONFIG_STORAGE_KEY,
       JSON.stringify(this.config)
     );
   };
 
   readonly clear = async () => {
-    return AsyncStorage.clear();
+    return keyValueStore.clear();
   };
 }

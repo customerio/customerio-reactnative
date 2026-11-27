@@ -9,7 +9,7 @@ Update the Customer.io **iOS** and/or **Android** native SDK versions used by th
 | **iOS** | `package.json` | `cioNativeiOSSdkVersion` |
 | **Android** | `android/gradle.properties` | `customerio.reactnative.cioSDKVersionAndroid=x.y.z` |
 
-- iOS version is read by `customerio-reactnative.podspec` and `customerio-reactnative-richpush.podspec` from `package.json`. `CioFirebaseWrapper` ships in customerio-ios, so it uses the same version.
+- iOS version is read from `package.json` by the SwiftPM autolinking plugin (`spm/autolinking-plugin.js`), which pins customerio-ios to it in the generated Package.swift, and by the example's `example/scripts/setup_ios_project.rb` for the extension and widget targets. `CioFirebaseWrapper` ships in customerio-ios, so it uses the same version.
 - Android version is read by `android/build.gradle` as `ext.cioAndroidSDKVersion` from `gradle.properties`.
 
 ## Steps
@@ -22,7 +22,7 @@ Update the Customer.io **iOS** and/or **Android** native SDK versions used by th
 
 2. **Update iOS native SDK**
    - In **`package.json`**, set:
-     - `"cioNativeiOSSdkVersion": "= X.Y.Z"` (e.g. `"= 4.1.3"`). Keep the `= ` prefix (CocoaPods “any compatible” style).
+     - `"cioNativeiOSSdkVersion": "= X.Y.Z"` (e.g. `"= 4.1.3"`). Keep the `= ` prefix: the plugin requires an exact version and pins customerio-ios with SwiftPM's `exact:`.
 
 3. **Update Android native SDK**
    - In **`android/gradle.properties`**, update the line:

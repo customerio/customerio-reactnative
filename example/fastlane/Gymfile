@@ -3,8 +3,8 @@
 
 configuration("Release")
 export_method("ad-hoc")
-# scheme in XCode workspace of native iOS app
+# scheme in the Xcode project of the native iOS app (React Native Swift Package Manager mode)
 scheme("SampleApp")
-workspace("ios/SampleApp.xcworkspace")
+project("ios/SampleApp.xcodeproj")
 
 export_xcargs("-enable-experimental-feature=AccessLevelOnImport")

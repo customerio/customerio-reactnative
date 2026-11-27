@@ -8,7 +8,6 @@ interface TextProps extends React.ComponentProps<typeof RNText> {
   style?: object;
 }
 const defaultTextProps = {
-  lineBreakMode: 'tail',
   ellipsizeMode: 'tail',
   numberOfLines: 0,
   style: {},
