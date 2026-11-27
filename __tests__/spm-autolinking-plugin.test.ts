@@ -137,7 +137,10 @@ describe('plugin', () => {
   let outputDir: string;
   const logs: string[] = [];
 
-  const run = (react: unknown = localReact(appRoot)) =>
+  const run = (
+    react: unknown = localReact(appRoot),
+    env: Record<string, string> = {}
+  ) =>
     plugin(
       {
         projectRoot: appRoot,
@@ -145,7 +148,11 @@ describe('plugin', () => {
         outputDir,
         react,
       },
-      { packageRoot: repoRoot, log: (line: string) => logs.push(line) }
+      {
+        packageRoot: repoRoot,
+        log: (line: string) => logs.push(line),
+        env,
+      }
     );
   const manifestPath = () =>
     path.join(outputDir, 'customerio-reactnative', 'Package.swift');
@@ -259,6 +266,27 @@ describe('plugin', () => {
     setProperties('customerio_location_enabled=true\n');
     run();
     expect(manifest()).toContain('location: on, geofence: off');
+  });
+
+  it('fails the Xcode build that changes the manifest, and only that build', () => {
+    const errors = () => logs.filter((line) => line.startsWith('error:'));
+    const xcode = { ACTION: 'build' };
+
+    run(undefined, xcode);
+    expect(errors()).toEqual([]); // First sync creates the manifest.
+
+    setProperties('customerio_location_enabled=true\n');
+    run(undefined, xcode);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]).toContain('optional modules now: location');
+    expect(errors()[0]).toContain('Build again');
+
+    run(undefined, xcode);
+    expect(errors()).toHaveLength(1); // Unchanged now.
+
+    setProperties('customerio_location_enabled=false\n');
+    run(); // `spm update` from a terminal: no Xcode build to fail.
+    expect(errors()).toHaveLength(1);
   });
 
   it('compiles every Swift file in one target and every Objective-C++ file in another', () => {

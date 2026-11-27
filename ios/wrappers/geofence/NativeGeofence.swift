@@ -1,6 +1,7 @@
 #if CIO_GEOFENCE_ENABLED
 import CioDataPipelines
 import CioLocationGeofence
+import Foundation
 
 /// Registers the optional geofence module with the native iOS SDK and exposes its app-facing
 /// methods. The reference to `GeofenceModule` is isolated here so it is only compiled when the

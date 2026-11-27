@@ -22,7 +22,7 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
     console.warn(
       'Customer.io: Geofence module is not enabled. ' +
         'To use geofence features, set customerio_geofence_enabled=true in ' +
-        'gradle.properties (Android) or add the geofence subspec to your Podfile (iOS).'
+        "your app's android/gradle.properties (used for iOS as well) and rebuild."
     );
   }
 };
@@ -32,7 +32,7 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
  *
  * Geofence runs automatically once enabled. Apps opt in by passing a `geofence` config to
  * `initialize` and enabling the module at build time: set `customerio_geofence_enabled=true`
- * in `gradle.properties` (Android) or add the `geofence` subspec to your Podfile (iOS).
+ * in the app's `android/gradle.properties`, which the iOS build reads as well.
  * Enabling geofence also enables the Location module, which geofence depends on.
  *
  * @public

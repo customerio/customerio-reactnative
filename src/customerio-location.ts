@@ -22,7 +22,7 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
     console.warn(
       'Customer.io: Location module is not enabled. ' +
         'To use location features, set customerio_location_enabled=true in ' +
-        'gradle.properties (Android) or add the location subspec to your Podfile (iOS).'
+        "your app's android/gradle.properties (used for iOS as well) and rebuild."
     );
   }
 };
