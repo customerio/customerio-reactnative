@@ -90,20 +90,12 @@ wrapper code**:
    can surface as `ninja: error: unknown target ...` when the autolinking regen is skipped.
    A clean `.cxx` / `react-native clean` resolves it. None of this involves the inbox wrappers.
 
-## iOS — KNOWN BLOCKER (Jist not on CocoaPods trunk)
+## iOS
 
-iOS uses CocoaPods. The bridge source under `ios/wrappers/inbox/` is written and source-correct
-(mirrors `ios/wrappers/inapp/inline/`), and the podspec declares the dependency:
-
-```ruby
-s.dependency "CustomerIO/MessagingInbox", package["cioNativeiOSSdkVersion"]
-```
-
-**Blocker:** `CustomerIO/MessagingInbox` transitively depends on **Jist**, which is not
-published to the CocoaPods trunk yet. A full `pod install` of the inbox subspec will therefore
-fail to resolve Jist. This is expected and documented rather than forced green here. Once Jist
-ships a podspec (or is vendored locally), the iOS bridge compiles via `UIHostingController`
-hosting the SwiftUI components.
+iOS builds through React Native's Swift Package Manager mode. The bridge source under
+`ios/wrappers/inbox/` mirrors `ios/wrappers/inapp/inline/`, and the generated Swift package
+(`spm/autolinking-plugin.js`) links customerio-ios's `MessagingInbox` product, which brings Jist.
+The components host the SwiftUI views through `UIHostingController`.
 
 iOS native SwiftUI source reference: `wt-inbox-ios-fix` (branch `inbox-animation-and-data-fix`),
 SPM product `MessagingInbox` (target `CioMessagingInbox`).
@@ -122,10 +114,6 @@ SPM product `MessagingInbox` (target `CioMessagingInbox`).
 
 ## To finish (beyond this spike)
 
-- Validate `pod install` + an iOS build. Jist is no longer the blocker (it published to the
-  CocoaPods trunk as `Jist 0.1.0`); what remains is that `CustomerIO/MessagingInbox` itself is
-  unreleased, so the podspec dependency is commented out and the sample Podfile pins the native
-  branch directly.
 - Decide intrinsic-sizing behavior for the bell/list (the inline view animates size via
   `onSizeChange`; the inbox components currently fill their RN-assigned bounds).
 - Add unit/UI tests and Expo plugin coverage if the components graduate from spike status.

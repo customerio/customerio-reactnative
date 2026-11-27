@@ -14,7 +14,8 @@ All `CustomerIO.*` calls are located in [`src/App.tsx`](src/App.tsx) for easy re
 
 Key files involved in the native iOS setup:
 
-- [`ios/Podfile`](ios/Podfile): Customer.io and push provider pods
+- [`android/gradle.properties`](android/gradle.properties): Customer.io's optional modules (location, geofence, live activities), read by both platforms
+- [`scripts/setup_ios_project.rb`](scripts/setup_ios_project.rb): adds customerio-ios to the Notification Service Extension and Live Activity widget, and Firebase to the FCM app
 - [`ios/SampleApp/AppDelegate.swift`](ios/SampleApp/AppDelegate.swift): Push initialization and Universal Links
 - [`ios/NotificationServiceExtension/NotificationService.swift`](ios/NotificationServiceExtension/NotificationService.swift): Rich push implementation
 
@@ -75,7 +76,7 @@ npm run android # Builds and runs on Android
 
 On Android, `npm run android` builds the `token` flavor, which registers the FCM token. `npm run android:fid` builds the `fid` flavor, which registers the Firebase Installation ID (FID) instead.
 
-On iOS with the FCM setup, the `SampleApp` scheme registers the FCM token and the `SampleApp FID` scheme registers the FID. FID needs FirebaseMessaging 12.19.0 or later, so with an older `Podfile.lock` run `pod update FirebaseMessaging CioFirebaseWrapper` first.
+On iOS with the FCM setup, the `SampleApp` scheme registers the FCM token and the `SampleApp FID` scheme registers the FID. FID needs FirebaseMessaging 12.19.0 or later; the setup script adds Firebase from version 13.2.0.
 
 ---
 
@@ -90,14 +91,14 @@ To switch the app configurations between APN and FCM:
    cd customerio-reactnative/example/ios
    ```
 
-3. Run one of the following:
+3. From the `example` folder, run one of the following:
    - For **APNs**:
      ```bash
-     bundle exec pod install
+     bundle exec ruby scripts/setup_ios_project.rb apn --fresh && npm run spm:ios
      ```
    - For **FCM**:
      ```bash
-     PUSH_PROVIDER=fcm bundle exec pod install
+     bundle exec ruby scripts/setup_ios_project.rb fcm --fresh && npm run spm:ios
      ```
 
 ---
@@ -107,7 +108,11 @@ To switch the app configurations between APN and FCM:
 ### `npm run ios` fails to build
 
 - Common causes include provisioning profile issues or simulator mismatches.
-- Best approach: open `ios/SampleApp.xcworkspace` in Xcode to inspect the error.
+- Best approach: open `ios/SampleApp.xcodeproj` in Xcode to inspect the error.
+- "Package.swift is missing for library …" after an `npm install`: run `npm run spm:ios` again. It
+  re-creates the `Package.swift` files React Native scaffolds for libraries that ship none.
+- "its Swift package changed during this build": build again. A changed module switch in
+  `android/gradle.properties` takes effect from the next build.
 
 If it’s a simulator issue:
 
@@ -141,29 +146,35 @@ If there is a need to update any of the app names, it should be updated in:
 
 ### iOS Project Structure
 
-The iOS project supports both APN and FCM targets using `.xcconfig` files and symlinks.
+The iOS app builds with React Native's Swift Package Manager mode and supports both APN and FCM using
+`.xcconfig` files and links.
 
 **Key Concepts:**
 
-- `SampleApp.xcodeproj` is untracked and dynamically configured.
-- Build settings are managed via dedicated `.xcconfig` files for each variant.
-- Running `bundle exec pod install` automates this setup:
-  - It invokes methods from the script `scripts/ios_project_setup_utils.rb` which:
-    - Creates the `ios/SampleApp.xcodeproj` if it doesn't exist
-    - Creates symlinks to the appropriate config files
-    - The config files sets app specific configs as well as preprocessor flags like `USE_APN` or `USE_FCM`
-- `ios/SampleApp.xcodeproj` is preconfigured to use the symlink of the configs created in the previous steps
-- The native code uses the preprocessor flags for conditional imports and logic in native code
-
-This process is triggered through the following command from the `customerio-reactnative/example/ios` folder.
+- `SampleApp.xcodeproj.tracked` is the committed project. It already carries React Native's Swift
+  Package Manager setup (`react-native spm add`).
+- `SampleApp.xcodeproj` is untracked. `scripts/setup_ios_project.rb (apn|fcm)` creates it from the
+  tracked project and:
+  - links each target's `.xcconfig` for the provider, which sets app ids and preprocessor flags like
+    `USE_APN` or `USE_FCM`;
+  - adds customerio-ios to the Notification Service Extension (MessagingPushAPN or MessagingPushFCM)
+    and the Live Activity widget, at the version in the SDK's `package.json`;
+  - adds Firebase Messaging to the FCM app.
+- `npm run spm:ios` then scaffolds `Package.swift` files for libraries that ship none and generates
+  React Native's Swift packages, including the SDK's (see the SDK's `spm/autolinking-plugin.js`).
+- `ios/Podfile` holds no pods; React Native's CLI finds the iOS project through it.
+- `@react-native-async-storage/async-storage` has no Swift Package Manager support, so iOS keeps the
+  app's settings through React Native's `Settings` module (`src/services/storage.ts`).
 
 ```bash
-PUSH_PROVIDER=(apn|fcm) bundle exec pod install
+cd customerio-reactnative/example
+bundle exec ruby scripts/setup_ios_project.rb (apn|fcm) --fresh
+npm run spm:ios
 ```
 
 ### Managing `SampleApp.xcodeproj`
 
-This file is untracked to avoid irrelevant changes from CocoaPods.
+This file is untracked so the provider-specific packages stay out of the committed project.
 
 To track meaningful edits:
 
@@ -176,18 +187,8 @@ To track meaningful edits:
    ./scripts/track_ios_project_changes.sh
    ```
 
-   This command will:
-
-   - Deintegrate pods
-   - Copies `SampleApp.xcodeproj` to `SampleApp.xcodeproj.tracked` to track the changes
-
-To continue development:
-
-```bash
-cd customerio-reactnative/example/ios # Ensure you are in the ios folder
-
-PUSH_PROVIDER=(fcm|apn) bundle exec pod install
-```
+   This copies `SampleApp.xcodeproj` to `SampleApp.xcodeproj.tracked` without the provider-specific
+   packages. Review the diff before committing.
 
 ---
 

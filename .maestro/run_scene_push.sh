@@ -156,7 +156,7 @@ trap cleanup EXIT
 
 if ! jq -e --arg id "$device_id" \
   'any(.devices[][]; .udid == $id and .state == "Booted")' <<< "$simulator_devices" >/dev/null; then
-  # Boot in the background so it overlaps the package, pods and compile phases, none of which
+  # Boot in the background so it overlaps the package, Swift package and compile phases, none of which
   # need the simulator; the app-install phase waits for it.
   xcrun simctl boot "$device_id" &
   boot_pid=$!
@@ -372,16 +372,19 @@ plist="ios/$APP_NAME/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string cio-rn-scene-e2e' "$plist"
 
-enter_phase pods
+enter_phase swift-packages
 bundle install
-bundle exec ruby "$FIXTURE_DIR/configure_podfile.rb" ios/Podfile
 bundle exec ruby "$FIXTURE_DIR/configure.rb" "ios/$APP_NAME.xcodeproj" "$APP_NAME"
-bundle exec pod install --project-directory=ios
+# The SceneDelegate fixture uses NativeLiveActivities, which the wrapper compiles only with this switch.
+printf '\ncustomerio_live_activities_enabled=true\n' >> android/gradle.properties
+# React Native's Swift Package Manager mode, as a customer converts a template app. --deintegrate strips
+# the template's CocoaPods setup, which is why this runs under the template's bundle.
+bundle exec node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --yes
 
 enter_phase compile
 # Release builds every simulator architecture by default; the test only runs the destination's.
 xcodebuild -quiet \
-  -workspace "ios/$APP_NAME.xcworkspace" \
+  -project "ios/$APP_NAME.xcodeproj" \
   -scheme "$APP_NAME" \
   -configuration Release \
   -destination "platform=iOS Simulator,id=$device_id" \

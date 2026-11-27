@@ -6,7 +6,7 @@
 
 [![npm version](https://img.shields.io/npm/v/customerio-reactnative.svg)](https://www.npmjs.com/package/customerio-reactnative)
 [![npm downloads](https://img.shields.io/npm/dm/customerio-reactnative)](https://www.npmjs.com/package/customerio-reactnative)
-![min React Native version is 0.77](https://img.shields.io/badge/min%20React%20Native-0.77-purple)
+![min React Native version is 0.88](https://img.shields.io/badge/min%20React%20Native-0.88-purple)
 ![min Android SDK version is 24](https://img.shields.io/badge/min%20Android%20SDK-24-green)
 ![min iOS version is 15.1](https://img.shields.io/badge/min%20iOS%20version-15.1-blue)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.0-4baaaa.svg)](CODE_OF_CONDUCT.md)
@@ -24,26 +24,19 @@ The official Customer.io SDK for React Native enables you to integrate mobile me
 
 | | Minimum | Where it comes from |
 |---|---|---|
-| React Native | 0.77, New Architecture enabled | The SDK supports only the New Architecture (since 6.0.0). Its Android module applies the Compose compiler plugin with your app's Kotlin version, which needs Kotlin 2.0 or later; React Native 0.77 is the first release whose template uses Kotlin 2.0. |
+| React Native | 0.88, New Architecture enabled | On iOS the SDK installs only through React Native's Swift Package Manager mode (since 8.0.0), whose settings React Native reads from `package.json` starting with 0.88. The SDK supports only the New Architecture (since 6.0.0). |
 | iOS | 15.1 | React Native 0.76 and later require iOS 15.1. |
 | Android | API 24 (Android 7.0) | React Native 0.76 and later require API 24. |
 | Android build | `compileSdkVersion` 36, Android Gradle Plugin 8.9.1 | The native Android SDK depends on AndroidX Core 1.17, which requires both. |
 
 The native Customer.io SDKs (5.0.0) require iOS 15 and API 24, which these React Native minimums
-already cover.
-
-Apps created from the React Native 0.81 template or later meet the Android build requirement as
+already cover. Apps created from the React Native 0.88 template meet the Android build requirement as
 generated. CI builds Android template apps with React Native 0.81 and 0.88, and iOS with the example
-app (React Native 0.83) and the scene E2E host (React Native 0.88). On React Native 0.77 to 0.80,
-update the app's Android build:
+app and the scene E2E host, both React Native 0.88 in Swift Package Manager mode.
 
-- Set `compileSdkVersion = 36` and `buildToolsVersion = "36.0.0"` in `android/build.gradle`.
-- On 0.77 to 0.79, also raise the Android Gradle Plugin to 8.9.1 or later
-  (`classpath("com.android.tools.build:gradle:8.9.1")`), which needs Gradle 8.11.1 or later in
-  `android/gradle/wrapper/gradle-wrapper.properties`.
-
-Expo apps regenerate `android/` on prebuild and take the Android Gradle Plugin and Gradle versions
-from the Expo SDK; Expo SDK 54 (React Native 0.81) and later meet the Android build requirement.
+Apps that can't move to React Native's Swift Package Manager mode stay on 7.x, which installs through
+CocoaPods. Expo apps stay on 7.x until a customerio-expo-plugin release supports Expo's Swift Package
+Manager preview.
 
 ---
 
@@ -53,8 +46,39 @@ from the Expo SDK; Expo SDK 54 (React Native 0.81) and later meet the Android bu
 npm install customerio-reactnative
 ```
 
-If a CocoaPods build reports that a generated dependency target is below the deployment range
-supported by Xcode, follow the [deployment-target normalization guide](docs/cocoapods-deployment-target-normalization.md).
+### iOS
+
+The SDK installs through React Native's Swift Package Manager mode. Every native library in the app has
+to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
+[migration guide](docs/migrate-7-to-8.md).
+
+1. Convert the app once, then commit the changes to the Xcode project. Keep `ios/Podfile`: React
+   Native's CLI finds the iOS project through it.
+
+   ```bash
+   npx react-native spm add --deintegrate
+   ```
+
+2. Turn on the optional modules you use in `android/gradle.properties`, the keys the Android build reads
+   too. All are off by default; geofence turns on location as well.
+
+   ```properties
+   customerio_location_enabled=true
+   customerio_geofence_enabled=true
+   customerio_live_activities_enabled=true
+   ```
+
+   After changing one, run `npx react-native spm update`.
+
+3. For rich push and Live Activities, add `https://github.com/customerio/customerio-ios` to the
+   project in Xcode (**File > Add Package Dependencies**, Up to Next Major Version from the
+   `cioNativeiOSSdkVersion` in the SDK's `package.json`). Add **MessagingPushAPN** or
+   **MessagingPushFCM** to the Notification Service Extension target, and **LiveActivities_Attributes**
+   and **LiveActivities_Templates** to the widget target.
+
+Both push providers are linked; the AppDelegate picks one. FCM apps add FirebaseMessaging to the app
+target, from `https://github.com/firebase/firebase-ios-sdk` or through React Native Firebase. APN apps
+get no Firebase.
 
 ---
 
@@ -158,40 +182,26 @@ This integration applies after the host has adopted React Native's UIScene lifec
 
 This release's compatibility scope is one simultaneous window scene. Multiple simultaneous React Native window scenes are not supported. React Native's URL notification is process-wide, so SDK-published destinations may reach every connected React Native instance rather than one selected window.
 
-### iOS FCM with React Native Firebase 26.1 or later
+### iOS FCM
 
-React Native Firebase 26.1 and later adds Firebase through Swift Package Manager by default. The `fcm` subspec adds Firebase through CocoaPods as well, so the build fails with two copies of Firebase. Use the `fcm-core` subspec in its place. It adds no Firebase of its own and uses the FirebaseMessaging that React Native Firebase brings in:
-
-```ruby
-# React Native Firebase's Swift Package Manager setup needs dynamic frameworks.
-use_frameworks! :linkage => :dynamic
-
-target 'YourApp' do
-  config = use_native_modules!
-  pod 'customerio-reactnative/fcm-core', :path => '../node_modules/customerio-reactnative'
-end
-
-target 'NotificationServiceExtension' do
-  pod 'customerio-reactnative-richpush/fcm', :path => '../node_modules/customerio-reactnative'
-end
-```
-
-- Install `@react-native-firebase/messaging` as well as `@react-native-firebase/app`. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at launch.
-- List `fcm-core` instead of `fcm`. Listing both brings Firebase back from CocoaPods.
-- The Expo plugin always uses `fcm` for now.
+The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and adds no
+Firebase of its own. Add FirebaseMessaging to the app target once: from
+`https://github.com/firebase/firebase-ios-sdk`, or by installing `@react-native-firebase/messaging`
+with `@react-native-firebase/app`, which bring it in. Without FirebaseMessaging in the app,
+`MessagingPushFCM.initialize` stops the app at launch.
 
 ---
 
 ## 🔴 Live Activities
 
-Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, the `liveactivities` pod subspec, and a Widget Extension that renders the SDK's built-in templates. Without the `Info.plist` key, iOS refuses to start any activity:
+Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, set `customerio_live_activities_enabled=true` in `android/gradle.properties`, and add a Widget Extension that renders the SDK's built-in templates (see [iOS installation](#ios)). Without the `Info.plist` key, iOS refuses to start any activity:
 
 ```xml
 <key>NSSupportsLiveActivities</key>
 <true/>
 ```
 
-**One manual step is required on iOS.** Forward every opened URL to the SDK from the host's active lifecycle, or taps on a Live Activity are not attributed. `NativeLiveActivities` comes from the wrapper pod, so import it. This only compiles once the `liveactivities` subspec is installed.
+**One manual step is required on iOS.** Forward every opened URL to the SDK from the host's active lifecycle, or taps on a Live Activity are not attributed. `NativeLiveActivities` comes from the SDK's Swift module, so import it. This only compiles once `customerio_live_activities_enabled=true` is set.
 
 For an AppDelegate host:
 
