@@ -81,7 +81,8 @@ to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
    customerio_live_activities_enabled=true
    ```
 
-   After changing one, run `npx react-native spm update`.
+   After changing one, run `npx react-native spm update` before building. Without it, the first build
+   still uses the old modules and reports that the package changed; the second build uses the new ones.
 
 3. For rich push and Live Activities, add `https://github.com/customerio/customerio-ios.git` to the
    project in Xcode (**File > Add Package Dependencies**, Up to Next Major Version from the

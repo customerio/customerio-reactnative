@@ -101,9 +101,8 @@ Then:
   `tsconfig.json`: `"exclude": ["**/node_modules", "ios/build"]`.
 
 Your Customer.io Swift code doesn't change: `import customerio_reactnative`,
-`import CioMessagingPushAPN` or `import CioMessagingPushFCM` work as before. In FCM apps, if
-`import Firebase` doesn't compile with Firebase's Swift package, import `FirebaseCore` and
-`FirebaseMessaging` instead, as the example app does.
+`import CioMessagingPushAPN` or `import CioMessagingPushFCM` work as before. FCM apps import
+`FirebaseCore` and `FirebaseMessaging` from Firebase's Swift package, as the example app does.
 
 ## 4. Add customerio-ios to your app extensions
 
@@ -139,10 +138,11 @@ npx react-native run-ios
 ```
 
 After you change a module switch in `gradle.properties`, run `npx react-native spm update` before
-building. React Native also re-syncs from an Xcode build phase when an existing `gradle.properties`
-changes, but Xcode resolves packages before that phase runs: that build still uses the old modules and
-reports "its Swift package changed during this build", and the next build uses the new ones. React
-Native 0.88 doesn't notice a `gradle.properties` created after the last sync at all.
+building, or build twice. React Native re-syncs from an Xcode build phase when an existing
+`gradle.properties` changes, but Xcode resolves packages before that phase runs: the first build still
+compiles the old modules and reports "its Swift package changed during this build", and the second
+build uses the new ones. React Native 0.88 doesn't notice a `gradle.properties` created after the last
+sync at all, so run `spm update` in that case.
 
 ### CI
 
