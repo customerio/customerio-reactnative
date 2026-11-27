@@ -78,10 +78,11 @@ const componentProviders = read(
   'build/generated/ios/ReactCodegen/RCTThirdPartyComponentsProvider.mm'
 );
 for (const [componentName, className] of Object.entries(componentProvider)) {
+  // React Native 0.88 writes `NSClassFromString(@"Class")`; 0.89 writes the class name string.
   check(
     componentProviders.includes(
       `@"${componentName}": NSClassFromString(@"${className}")`
-    ),
+    ) || componentProviders.includes(`@"${componentName}": @"${className}"`),
     `codegen did not register the Fabric component ${componentName} -> ${className}`
   );
 }

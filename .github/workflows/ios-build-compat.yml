@@ -45,7 +45,7 @@ jobs:
             mode: modules-on
           # Next React Native, where SwiftPM mode is planned to become the default.
           - rn: '0.89.0-rc.3'
-            cli: '21.0.0-alpha.1'
+            cli: '21.0.0'
             mode: modules-on
     steps:
       - uses: actions/checkout@v7

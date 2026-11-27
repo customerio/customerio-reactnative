@@ -70,7 +70,7 @@ to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
 
    After changing one, run `npx react-native spm update`.
 
-3. For rich push and Live Activities, add `https://github.com/customerio/customerio-ios` to the
+3. For rich push and Live Activities, add `https://github.com/customerio/customerio-ios.git` to the
    project in Xcode (**File > Add Package Dependencies**, Up to Next Major Version from the
    `cioNativeiOSSdkVersion` in the SDK's `package.json`). Add **MessagingPushAPN** or
    **MessagingPushFCM** to the Notification Service Extension target, and **LiveActivities_Attributes**

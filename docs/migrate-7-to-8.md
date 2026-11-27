@@ -95,8 +95,9 @@ Your Swift code doesn't change: `import customerio_reactnative`, `import CioMess
 
 React Native's packages reach your app target only, so app extensions add customerio-ios themselves.
 In Xcode, open **File > Add Package Dependencies**, enter
-`https://github.com/customerio/customerio-ios`, and choose **Up to Next Major Version** from the version
-in `node_modules/customerio-reactnative/package.json` (`cioNativeiOSSdkVersion`, for example `5.3.1`).
+`https://github.com/customerio/customerio-ios.git` (with `.git`, the URL the SDK's package uses, so
+SwiftPM sees one package), and choose **Up to Next Major Version** from the version in
+`node_modules/customerio-reactnative/package.json` (`cioNativeiOSSdkVersion`, for example `5.3.1`).
 The SDK pins that exact version, and SwiftPM resolves your range to it.
 
 - **Notification Service Extension** (rich push): add **MessagingPushAPN** or **MessagingPushFCM** to
