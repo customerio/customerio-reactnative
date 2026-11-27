@@ -1,7 +1,8 @@
 // Checks that React Native's Swift Package Manager mode picks up this package in an app.
 //
 // Usage: node scripts/test_react_native_ios_spm_autolinking.js [app root]
-// The app root defaults to example/. Run it after `npx react-native spm update` in that app.
+// The app root defaults to example/. Run it after `npx react-native spm update` in that app, or after
+// `npx expo prebuild` in an Expo app with `experiments.swiftPackageManager`.
 //
 // It checks what a broken setup would silently drop:
 // - React Native's CLI config reports the iOS library (it only does for one with a podspec);
@@ -43,17 +44,46 @@ function read(relativePath) {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 }
 
+// React Native's CLI config, or for an Expo app (no React Native CLI) the same config from Expo's
+// autolinking, which is what Expo passes to React Native's SwiftPM setup.
+const reactNativeCli = path.join(
+  appRoot,
+  'node_modules',
+  '.bin',
+  'react-native'
+);
+const hasReactNativeCli = (() => {
+  try {
+    require.resolve('@react-native-community/cli/package.json', {
+      paths: [appRoot],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const [configCommand, configArgs] = hasReactNativeCli
+  ? [reactNativeCli, ['config']]
+  : [
+      process.execPath,
+      [
+        '--no-warnings',
+        '--eval',
+        "require('expo/bin/autolinking')",
+        'expo-modules-autolinking',
+        'react-native-config',
+        '--json',
+        '--platform',
+        'ios',
+      ],
+    ];
 const config = JSON.parse(
-  execFileSync(
-    path.join(appRoot, 'node_modules', '.bin', 'react-native'),
-    ['config'],
-    {
-      cwd: appRoot,
-      encoding: 'utf8',
-      maxBuffer: 32 * 1024 * 1024,
-      timeout: 120_000,
-    }
-  )
+  execFileSync(configCommand, configArgs, {
+    cwd: appRoot,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    timeout: 120_000,
+  })
 );
 const podspecPath =
   config.dependencies[packageName]?.platforms?.ios?.podspecPath;
