@@ -1,0 +1,79 @@
+name: iOS build compatibility
+
+# Builds a stock React Native template app against the packed SDK in React Native's Swift Package
+# Manager mode, the only way the SDK installs on iOS. The example app carries extra setup; this is
+# what a customer's app looks like after following the migration guide.
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'spm/**'
+      - 'src/specs/**'
+      - '*.podspec'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-ios-template-host.sh'
+      - 'scripts/test_react_native_ios_spm_autolinking.js'
+      - '.github/workflows/ios-build-compat.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  template-host:
+    name: RN ${{ matrix.rn }} (${{ matrix.mode }})
+    # iOS builds run on the xcode-27 image (GitHub-hosted public preview, actions/runner-images#14404).
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported React Native, as a new app starts: no optional modules.
+          - rn: '0.88.0'
+            cli: '20.2.0'
+            mode: modules-off
+          - rn: '0.88.0'
+            cli: '20.2.0'
+            mode: modules-on
+          # Next React Native, where SwiftPM mode is planned to become the default.
+          - rn: '0.89.0-rc.3'
+            cli: '21.0.0-alpha.1'
+            mode: modules-on
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Xcode
+        uses: customerio/mobile-ci-tools/github-actions/ios/setup-ios/v1@main
+        with:
+          xcode-version: '27.0'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The template's Gemfile brings CocoaPods, which `spm add --deintegrate` runs.
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: '3.4'
+
+      - name: Cache React Native's prebuilt iOS frameworks
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-rn-spm-artifacts-${{ matrix.rn }}
+
+      - name: Build template host
+        env:
+          RN_VERSION: ${{ matrix.rn }}
+          RN_CLI_VERSION: ${{ matrix.cli }}
+          CIO_HOST_PARENT: ${{ runner.temp }}/ios-host
+        run: scripts/build-ios-template-host.sh ${{ matrix.mode }}
