@@ -1,0 +1,397 @@
+'use strict';
+
+/**
+ * React Native Swift Package Manager autolinking plugin for customerio-reactnative.
+ *
+ * React Native's SwiftPM mode (`npx react-native spm`, React Native 0.88+) calls this function every
+ * time it regenerates the app's autolinking: on `spm add` and `spm update`, and from the Xcode build
+ * phase that re-syncs when an input changes. package.json registers it under
+ * `swiftpmConfig.autolinkingPlugin`.
+ *
+ * It writes this library's Package.swift under the app's `ios/build/generated/autolinking/` and
+ * returns it to React Native, which links its product into the app. A generated manifest is used
+ * instead of a checked-in one for three reasons:
+ *
+ * - The optional iOS modules (location, geofence, live activities) are switched on in the app's
+ *   `android/gradle.properties`, the keys the Android build and the Flutter plugin read. Xcode caches
+ *   a manifest by its text, so a checked-in manifest that read the file itself would keep building
+ *   with the old switches. This manifest's text records the switches, and the file is returned as a
+ *   watch path, so changing a switch re-syncs and Xcode re-reads the manifest.
+ * - React Native passes the app root here. A checked-in manifest can only find the app by walking up
+ *   from its own real location in node_modules, which is wrong in hoisted and monorepo installs.
+ * - React Native passes how to depend on React (`context.react`), local or remote, so the manifest
+ *   doesn't hardcode the layout of React Native's generated tree.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const PACKAGE_NAME = 'customerio-reactnative';
+const PACKAGE_ROOT = path.resolve(__dirname, '..');
+
+// Swift module name the app imports (`import customerio_reactnative`); kept from the CocoaPods era.
+const SWIFT_TARGET = 'customerio_reactnative';
+// Objective-C protocols shared by the Swift and Objective-C++ targets (ios/bridge).
+const BRIDGE_TARGET = 'CustomerIOReactNativeBridge';
+// React Native TurboModule and Fabric glue (the .mm files in ios/wrappers).
+const OBJC_TARGET = 'CustomerIOReactNativeObjC';
+
+const CUSTOMERIO_IOS_URL = 'https://github.com/customerio/customerio-ios.git';
+// SwiftPM names a remote package after the last path component of its URL.
+const CUSTOMERIO_IOS_PACKAGE = 'customerio-ios';
+
+// React Native 0.88 and later require iOS 15.1.
+const IOS_DEPLOYMENT_TARGET = '15.1';
+
+const MODULE_SWITCHES = {
+  location: 'customerio_location_enabled',
+  geofence: 'customerio_geofence_enabled',
+  liveActivities: 'customerio_live_activities_enabled',
+};
+
+// customerio-ios products every app gets. The app picks APN or FCM in code; CioFirebaseWrapper finds
+// FirebaseMessaging at runtime and declares no Firebase dependency, so APN apps get no Firebase.
+const BASE_PRODUCTS = [
+  'DataPipelines',
+  'MessagingInApp',
+  'MessagingInbox',
+  'MessagingPushAPN',
+  'MessagingPushFCM',
+  'CioFirebaseWrapper',
+];
+
+/**
+ * Parses a Java properties file, the format of gradle.properties: `key=value`, `key: value` or
+ * `key value`, `#` and `!` comments, and backslash line continuations.
+ */
+function parseProperties(text) {
+  const properties = {};
+  const lines = text.split(/\r\n|\r|\n/);
+  let logical = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const piece = line.replace(/^[ \t\f]+/, '');
+    if (
+      logical === '' &&
+      (piece === '' || piece.startsWith('#') || piece.startsWith('!'))
+    ) {
+      continue;
+    }
+    const trailingBackslashes = /\\*$/.exec(piece)[0].length;
+    if (trailingBackslashes % 2 === 1) {
+      logical += piece.slice(0, -1);
+      if (i < lines.length - 1) {
+        continue;
+      }
+    } else {
+      logical += piece;
+    }
+    const match = /^((?:\\.|[^=:\s\\])*)[ \t\f]*[=:]?[ \t\f]*(.*)$/.exec(
+      logical
+    );
+    logical = '';
+    if (match == null) {
+      continue;
+    }
+    const unescape = (value) => value.replace(/\\(.)/g, '$1');
+    properties[unescape(match[1])] = unescape(match[2]);
+  }
+  return properties;
+}
+
+/** Gradle's `String.toBoolean()`, which the Android build applies to the same keys. */
+function isEnabled(value) {
+  return (
+    typeof value === 'string' &&
+    ['true', 'y', '1'].includes(value.trim().toLowerCase())
+  );
+}
+
+/**
+ * The module switches for the app whose package.json is in `projectRoot`, read from its
+ * `android/gradle.properties`. Geofence turns location on as well. A missing file means all off.
+ */
+function readModuleSwitches(projectRoot) {
+  const file = path.join(projectRoot, 'android', 'gradle.properties');
+  const properties = fs.existsSync(file)
+    ? parseProperties(fs.readFileSync(file, 'utf8'))
+    : {};
+  const geofence = isEnabled(properties[MODULE_SWITCHES.geofence]);
+  return {
+    file,
+    location: geofence || isEnabled(properties[MODULE_SWITCHES.location]),
+    geofence,
+    liveActivities: isEnabled(properties[MODULE_SWITCHES.liveActivities]),
+  };
+}
+
+/**
+ * The customerio-ios version, from package.json `cioNativeiOSSdkVersion`: the single pin for the
+ * native iOS SDK. It is written as `= X.Y.Z`.
+ */
+function readNativeVersion(packageRoot) {
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')
+  );
+  const pin = packageJson.cioNativeiOSSdkVersion;
+  const match =
+    typeof pin === 'string'
+      ? /^=\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(pin.trim())
+      : null;
+  if (match == null) {
+    throw new Error(
+      `${PACKAGE_NAME}: package.json cioNativeiOSSdkVersion must be "= X.Y.Z", got ${JSON.stringify(pin)}.`
+    );
+  }
+  return match[1];
+}
+
+/** Files under `dir` with one of `extensions`, as sorted POSIX paths relative to `dir`. */
+function listSources(dir, extensions) {
+  const found = [];
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (extensions.includes(path.extname(entry.name))) {
+        found.push(path.relative(dir, full).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(dir);
+  return found.sort();
+}
+
+const quote = (value) => JSON.stringify(value);
+const list = (items, indent) =>
+  items.length === 0
+    ? '[]'
+    : `[\n${items.map((item) => `${indent}    ${item},`).join('\n')}\n${indent}]`;
+
+/**
+ * The React package declarations, from React Native's description of how to depend on React. Local
+ * packages are written relative to the generated package, the way React Native writes its own
+ * manifests: an absolute path can spell a folder differently from them (`/private/tmp` for `/tmp`),
+ * and SwiftPM reports the two spellings as one package with conflicting identities.
+ */
+function reactPackageDeclarations(react, packageDir, codegenPackageDir) {
+  const ref = react.packageRef;
+  const relative = (target) =>
+    path.relative(packageDir, target).split(path.sep).join('/');
+  const declarations = [
+    ref.url != null
+      ? `.package(url: ${quote(ref.url)}, exact: ${quote(ref.version)})`
+      : `.package(name: ${quote(ref.name)}, path: ${quote(relative(ref.path))})`,
+  ];
+  // ReactAppHeaders (the app's codegen output, including RNCustomerIOSpec) lives in the per-app
+  // React-GeneratedCode package, which React Native doesn't describe. It sits next to the
+  // autolinking output.
+  if (
+    react.products.some((product) => product.package === 'React-GeneratedCode')
+  ) {
+    declarations.push(
+      `.package(name: "React-GeneratedCode", path: ${quote(relative(codegenPackageDir))})`
+    );
+  }
+  return declarations;
+}
+
+/** The Package.swift text for one app's switches. Pure, so tests can compare whole manifests. */
+function renderManifest({
+  react,
+  packageDir,
+  codegenPackageDir,
+  nativeVersion,
+  switches,
+  swiftSources,
+  objcSources,
+}) {
+  const reactProducts = react.products.map(
+    (product) =>
+      `.product(name: ${quote(product.name)}, package: ${quote(product.package)})`
+  );
+  const cioProducts = [...BASE_PRODUCTS];
+  const defines = [];
+  if (switches.location) {
+    cioProducts.push('Location');
+    defines.push('CIO_LOCATION_ENABLED');
+  }
+  if (switches.geofence) {
+    cioProducts.push('LocationGeofence');
+    defines.push('CIO_GEOFENCE_ENABLED');
+  }
+  if (switches.liveActivities) {
+    cioProducts.push(
+      'LiveActivities',
+      'LiveActivities_Attributes',
+      'LiveActivities_Templates'
+    );
+    defines.push('CIO_LIVEACTIVITIES_ENABLED');
+  }
+
+  const swiftDependencies = [
+    quote(BRIDGE_TARGET),
+    ...reactProducts,
+    ...cioProducts.map(
+      (name) =>
+        `.product(name: ${quote(name)}, package: ${quote(CUSTOMERIO_IOS_PACKAGE)})`
+    ),
+  ];
+  const objcDependencies = [quote(BRIDGE_TARGET), ...reactProducts];
+  const onOff = (value) => (value ? 'on' : 'off');
+
+  return `// swift-tools-version: 6.0
+// Generated by ${PACKAGE_NAME}/spm/autolinking-plugin.js on each React Native SwiftPM sync. Do not edit.
+//
+// Optional modules, from ${switches.file}:
+//   location: ${onOff(switches.location)}, geofence: ${onOff(switches.geofence)}, live activities: ${onOff(switches.liveActivities)}
+// Change them there with ${MODULE_SWITCHES.location}, ${MODULE_SWITCHES.geofence} and
+// ${MODULE_SWITCHES.liveActivities}.
+
+import PackageDescription
+
+let package = Package(
+    name: ${quote(PACKAGE_NAME)},
+    platforms: [.iOS(${quote(IOS_DEPLOYMENT_TARGET)})],
+    products: [
+        .library(name: ${quote(PACKAGE_NAME)}, targets: [${[BRIDGE_TARGET, SWIFT_TARGET, OBJC_TARGET].map(quote).join(', ')}]),
+    ],
+    dependencies: ${list(
+      [
+        ...reactPackageDeclarations(react, packageDir, codegenPackageDir),
+        `.package(url: ${quote(CUSTOMERIO_IOS_URL)}, exact: ${quote(nativeVersion)})`,
+      ],
+      '    '
+    )},
+    targets: [
+        .target(
+            name: ${quote(BRIDGE_TARGET)},
+            path: "root/ios/bridge"
+        ),
+        .target(
+            name: ${quote(SWIFT_TARGET)},
+            dependencies: ${list(swiftDependencies, '            ')},
+            path: "root/ios/wrappers",
+            sources: ${list(swiftSources.map(quote), '            ')},
+            swiftSettings: ${list(
+              defines.map((define) => `.define(${quote(define)})`),
+              '            '
+            )}
+        ),
+        .target(
+            name: ${quote(OBJC_TARGET)},
+            dependencies: ${list(objcDependencies, '            ')},
+            // The package directory itself, so the target can use the empty include/ the plugin
+            // writes next to root/: SwiftPM requires a public headers directory, and the glue has
+            // no public headers.
+            path: ".",
+            sources: ${list(
+              objcSources.map((source) => quote(`root/ios/wrappers/${source}`)),
+              '            '
+            )},
+            publicHeadersPath: "include",
+            cxxSettings: [
+                // Match the prebuilt React.framework's C++ ABI, which Release builds with NDEBUG.
+                .define("DEBUG", .when(configuration: .debug)),
+                .define("NDEBUG", .when(configuration: .release)),
+            ],
+            linkerSettings: [
+                .linkedFramework("Foundation"),
+                .linkedFramework("UIKit"),
+            ]
+        ),
+    ],
+    swiftLanguageModes: [.v5],
+    cxxLanguageStandard: .cxx20
+)
+`;
+}
+
+/** Writes `content` to `file` unless it already holds it, so an unchanged manifest keeps its mtime. */
+function writeIfChanged(file, content) {
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content) {
+    return false;
+  }
+  fs.writeFileSync(file, content, 'utf8');
+  return true;
+}
+
+/**
+ * Points `link` at `target`, leaving a correct link untouched: Xcode holds the package root open, and
+ * replacing a link it already resolved fails the build.
+ */
+function ensureSymlink(link, target) {
+  try {
+    if (fs.readlinkSync(link) === target) {
+      return;
+    }
+  } catch {
+    // Not a symlink yet.
+  }
+  fs.rmSync(link, { recursive: true, force: true });
+  fs.symlinkSync(target, link, 'dir');
+}
+
+function customerioReactNativeSpmPlugin(
+  context,
+  { packageRoot = PACKAGE_ROOT, log = console.log } = {}
+) {
+  if (context.react == null) {
+    throw new Error(
+      `${PACKAGE_NAME}: React Native gave the SwiftPM plugin no React dependency, so the bridge cannot ` +
+        'compile. Run `npx react-native spm update` to regenerate the React Native packages.'
+    );
+  }
+  const realPackageRoot = fs.realpathSync(packageRoot);
+  const switches = readModuleSwitches(context.projectRoot);
+  const nativeVersion = readNativeVersion(realPackageRoot);
+  const wrappersDir = path.join(realPackageRoot, 'ios', 'wrappers');
+
+  const packageDir = path.join(context.outputDir, PACKAGE_NAME);
+  fs.mkdirSync(packageDir, { recursive: true });
+  // SwiftPM only compiles sources inside the package directory, so the generated package reaches
+  // this library's sources through a link.
+  ensureSymlink(path.join(packageDir, 'root'), realPackageRoot);
+  fs.mkdirSync(path.join(packageDir, 'include'), { recursive: true });
+
+  const manifest = renderManifest({
+    react: context.react,
+    packageDir,
+    codegenPackageDir: path.resolve(context.outputDir, '..', 'ios'),
+    nativeVersion,
+    switches,
+    swiftSources: listSources(wrappersDir, ['.swift']),
+    objcSources: listSources(wrappersDir, ['.m', '.mm']),
+  });
+  writeIfChanged(path.join(packageDir, 'Package.swift'), manifest);
+
+  const enabled = [
+    switches.location && 'location',
+    switches.geofence && 'geofence',
+    switches.liveActivities && 'live activities',
+  ].filter(Boolean);
+  log(
+    `[${PACKAGE_NAME}] customerio-ios ${nativeVersion}; optional modules: ` +
+      `${enabled.length > 0 ? enabled.join(', ') : 'none'} (from ${switches.file})`
+  );
+
+  return {
+    // Relative to the autolinking package, for the same reason as the React paths above.
+    packageDependencies: [{ name: PACKAGE_NAME, path: PACKAGE_NAME }],
+    productDependencies: [{ name: PACKAGE_NAME, package: PACKAGE_NAME }],
+    // React Native re-runs the sync when one of these changes. React Native 0.88 drops a path that
+    // doesn't exist yet; 0.89 watches for it to appear.
+    watchPaths: [
+      switches.file,
+      path.join(realPackageRoot, 'package.json'),
+      path.join(realPackageRoot, 'ios'),
+    ],
+  };
+}
+
+module.exports = customerioReactNativeSpmPlugin;
+module.exports.parseProperties = parseProperties;
+module.exports.readModuleSwitches = readModuleSwitches;
+module.exports.readNativeVersion = readNativeVersion;
+module.exports.renderManifest = renderManifest;

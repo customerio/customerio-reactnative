@@ -1,5 +1,6 @@
 #import "RCTInlineMessageNative.h"
-#import "ReactInlineMessageView.h"
+
+#import <CustomerIOReactNativeBridge/CustomerIOReactNativeBridge.h>
 
 #import <React/RCTConversions.h>
 #import <React/RCTFabricComponentsPlugins.h>
@@ -13,8 +14,8 @@ using namespace facebook::react;
 
 /// New architecture React Native view for inline messages
 @interface RCTInlineMessageNative () <RCTInlineMessageNativeViewProtocol>
-/// Bridge to Swift ReactInlineMessageView for platform-agnostic implementation
-@property(nonatomic, strong) id bridge;
+/// The Swift ReactInlineMessageView that renders the message
+@property(nonatomic, strong) id<CIORNInlineMessageViewBridge> bridge;
 @end
 
 @implementation RCTInlineMessageNative
@@ -32,6 +33,8 @@ using namespace facebook::react;
     _props = InlineMessageNativeShadowNode::defaultSharedProps();
 
     Class bridgeClass = NSClassFromString(@"ReactInlineMessageView");
+    NSAssert(bridgeClass == nil || [bridgeClass conformsToProtocol:@protocol(CIORNInlineMessageViewBridge)],
+             @"ReactInlineMessageView does not conform to CIORNInlineMessageViewBridge");
     if (bridgeClass) {
       self.bridge = [[bridgeClass alloc] initWithContainerView:self];
       [self assertBridgeAvailable:@"creating ReactInlineMessageView bridge instance"];

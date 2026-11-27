@@ -3,6 +3,7 @@ import CioDataPipelines
 import CioInternalCommon
 import CioMessagingInApp
 import Foundation
+import React
 
 @objc(NativeCustomerIO)
 public class NativeCustomerIO: NSObject {

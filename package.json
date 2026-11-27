@@ -25,9 +25,9 @@
     "lib",
     "android",
     "ios",
-    "docs/cocoapods-deployment-target-normalization.md",
     "cpp",
     "*.podspec",
+    "spm",
     "react-native.config.js",
     "!ios/build",
     "!android/build",
@@ -167,5 +167,9 @@
         "NativeCustomerIOMessagingPush": "RCTNativeMessagingPush"
       }
     }
+  },
+  "swiftpmConfig": {
+    "name": "customerio-reactnative",
+    "autolinkingPlugin": "./spm/autolinking-plugin.js"
   }
 }

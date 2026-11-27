@@ -1,0 +1,334 @@
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// The plugin is plain CommonJS because React Native `require`s it at sync time.
+const plugin = require('../spm/autolinking-plugin');
+
+const repoRoot = path.resolve(__dirname, '..');
+
+const localReact = (appRoot: string) => ({
+  packageRef: {
+    name: 'ReactNative',
+    path: path.join(appRoot, 'ios', 'build', 'xcframeworks'),
+  },
+  products: [
+    { name: 'ReactHeaders', package: 'ReactNative' },
+    { name: 'ReactNativeHeaders', package: 'ReactNative' },
+    { name: 'ReactNativeDependenciesHeaders', package: 'ReactNative' },
+    { name: 'ReactAppHeaders', package: 'React-GeneratedCode' },
+  ],
+});
+
+describe('parseProperties', () => {
+  it('reads the separators and comments gradle.properties allows', () => {
+    const properties = plugin.parseProperties(
+      [
+        '# comment',
+        '! also a comment',
+        'a=1',
+        'b: 2',
+        'c 3',
+        '  d = four  ',
+        'e=line \\',
+        '   continued',
+        'f\\=g=escaped',
+        '',
+      ].join('\r\n')
+    );
+    expect(properties).toEqual({
+      'a': '1',
+      'b': '2',
+      'c': '3',
+      'd': 'four  ',
+      'e': 'line continued',
+      'f=g': 'escaped',
+    });
+  });
+});
+
+describe('readModuleSwitches', () => {
+  let projectRoot: string;
+
+  beforeEach(() => {
+    projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-spm-switches-'));
+    fs.mkdirSync(path.join(projectRoot, 'android'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(projectRoot, { recursive: true, force: true });
+  });
+
+  const writeProperties = (text: string) =>
+    fs.writeFileSync(
+      path.join(projectRoot, 'android', 'gradle.properties'),
+      text
+    );
+
+  it('is all off without a gradle.properties', () => {
+    fs.rmSync(path.join(projectRoot, 'android'), { recursive: true });
+    expect(plugin.readModuleSwitches(projectRoot)).toMatchObject({
+      location: false,
+      geofence: false,
+      liveActivities: false,
+    });
+  });
+
+  it('reads each switch with Gradle boolean rules', () => {
+    writeProperties(
+      [
+        'customerio_location_enabled=TRUE',
+        'customerio_geofence_enabled=false',
+        'customerio_live_activities_enabled= y ',
+      ].join('\n')
+    );
+    expect(plugin.readModuleSwitches(projectRoot)).toMatchObject({
+      location: true,
+      geofence: false,
+      liveActivities: true,
+    });
+  });
+
+  it('turns location on with geofence', () => {
+    writeProperties(
+      'customerio_geofence_enabled=1\ncustomerio_location_enabled=false\n'
+    );
+    expect(plugin.readModuleSwitches(projectRoot)).toMatchObject({
+      location: true,
+      geofence: true,
+    });
+  });
+
+  it('reads the app root it is given, not the working directory', () => {
+    writeProperties('customerio_location_enabled=true\n');
+    const previous = process.cwd();
+    process.chdir(os.tmpdir());
+    try {
+      expect(plugin.readModuleSwitches(projectRoot).location).toBe(true);
+    } finally {
+      process.chdir(previous);
+    }
+  });
+});
+
+describe('readNativeVersion', () => {
+  it('reads the pin from this package.json', () => {
+    const pin = require('../package.json').cioNativeiOSSdkVersion;
+    expect(plugin.readNativeVersion(repoRoot)).toBe(pin.replace(/^=\s*/, ''));
+  });
+
+  it('rejects a pin that is not an exact version', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-spm-version-'));
+    try {
+      fs.writeFileSync(
+        path.join(root, 'package.json'),
+        JSON.stringify({ cioNativeiOSSdkVersion: '~> 5.3' })
+      );
+      expect(() => plugin.readNativeVersion(root)).toThrow('= X.Y.Z');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('plugin', () => {
+  let appRoot: string;
+  let outputDir: string;
+  const logs: string[] = [];
+
+  const run = (react: unknown = localReact(appRoot)) =>
+    plugin(
+      {
+        projectRoot: appRoot,
+        appRoot: path.join(appRoot, 'ios'),
+        outputDir,
+        react,
+      },
+      { packageRoot: repoRoot, log: (line: string) => logs.push(line) }
+    );
+  const manifestPath = () =>
+    path.join(outputDir, 'customerio-reactnative', 'Package.swift');
+  const manifest = () => fs.readFileSync(manifestPath(), 'utf8');
+  const setProperties = (text: string) =>
+    fs.writeFileSync(path.join(appRoot, 'android', 'gradle.properties'), text);
+
+  beforeEach(() => {
+    appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-spm-app-'));
+    fs.mkdirSync(path.join(appRoot, 'android'));
+    outputDir = path.join(appRoot, 'ios', 'build', 'generated', 'autolinking');
+    fs.mkdirSync(outputDir, { recursive: true });
+    logs.length = 0;
+  });
+
+  afterEach(() => {
+    fs.rmSync(appRoot, { recursive: true, force: true });
+  });
+
+  it('returns the generated package for React Native to link', () => {
+    const result = run();
+    const packageDir = path.join(outputDir, 'customerio-reactnative');
+    expect(result.packageDependencies).toEqual([
+      { name: 'customerio-reactnative', path: 'customerio-reactnative' },
+    ]);
+    expect(result.productDependencies).toEqual([
+      { name: 'customerio-reactnative', package: 'customerio-reactnative' },
+    ]);
+    expect(result.watchPaths).toContain(
+      path.join(appRoot, 'android', 'gradle.properties')
+    );
+    expect(fs.realpathSync(path.join(packageDir, 'root'))).toBe(
+      fs.realpathSync(repoRoot)
+    );
+  });
+
+  it('pins customerio-ios to package.json and links both push providers', () => {
+    run();
+    const version = plugin.readNativeVersion(repoRoot);
+    const text = manifest();
+    expect(text).toContain(
+      `.package(url: "https://github.com/customerio/customerio-ios.git", exact: "${version}")`
+    );
+    for (const product of [
+      'DataPipelines',
+      'MessagingInApp',
+      'MessagingInbox',
+      'MessagingPushAPN',
+      'MessagingPushFCM',
+      'CioFirebaseWrapper',
+    ]) {
+      expect(text).toContain(
+        `.product(name: "${product}", package: "customerio-ios")`
+      );
+    }
+    expect(text).toContain(
+      '.package(name: "ReactNative", path: "../../../xcframeworks")'
+    );
+    expect(text).toContain(
+      '.package(name: "React-GeneratedCode", path: "../../ios")'
+    );
+  });
+
+  it('leaves the optional modules out by default', () => {
+    run();
+    const text = manifest();
+    for (const product of [
+      'Location',
+      'LocationGeofence',
+      'LiveActivities',
+      'LiveActivities_Templates',
+    ]) {
+      expect(text).not.toContain(`.product(name: "${product}",`);
+    }
+    expect(text).not.toContain('.define("CIO_');
+  });
+
+  it('links each optional module and its define when switched on', () => {
+    setProperties(
+      'customerio_geofence_enabled=true\ncustomerio_live_activities_enabled=true\n'
+    );
+    run();
+    const text = manifest();
+    for (const product of [
+      'Location',
+      'LocationGeofence',
+      'LiveActivities',
+      'LiveActivities_Attributes',
+      'LiveActivities_Templates',
+    ]) {
+      expect(text).toContain(
+        `.product(name: "${product}", package: "customerio-ios")`
+      );
+    }
+    for (const define of [
+      'CIO_LOCATION_ENABLED',
+      'CIO_GEOFENCE_ENABLED',
+      'CIO_LIVEACTIVITIES_ENABLED',
+    ]) {
+      expect(text).toContain(`.define("${define}")`);
+    }
+    expect(logs.join('\n')).toContain('location, geofence, live activities');
+  });
+
+  it('rewrites the manifest only when a switch changes', () => {
+    run();
+    const first = fs.statSync(manifestPath());
+    run();
+    expect(fs.statSync(manifestPath()).mtimeMs).toBe(first.mtimeMs);
+
+    setProperties('customerio_location_enabled=true\n');
+    run();
+    expect(manifest()).toContain('location: on, geofence: off');
+  });
+
+  it('compiles every Swift file in one target and every Objective-C++ file in another', () => {
+    run();
+    const text = manifest();
+    const wrappers = path.join(repoRoot, 'ios', 'wrappers');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else files.push(path.relative(wrappers, full));
+      }
+    };
+    walk(wrappers);
+    const swift = files.filter((file) => file.endsWith('.swift'));
+    const objc = files.filter((file) => /\.mm?$/.test(file));
+    expect(swift.length).toBeGreaterThan(0);
+    expect(objc.length).toBeGreaterThan(0);
+
+    const targetBlock = (name: string) => {
+      const start = text.indexOf(`name: "${name}"`);
+      return text.slice(start, text.indexOf('        ),', start));
+    };
+    for (const file of swift) {
+      expect(targetBlock('customerio_reactnative')).toContain(`"${file}"`);
+      expect(targetBlock('CustomerIOReactNativeObjC')).not.toContain(
+        `"${file}"`
+      );
+    }
+    for (const file of objc) {
+      expect(targetBlock('CustomerIOReactNativeObjC')).toContain(
+        `"root/ios/wrappers/${file}"`
+      );
+      expect(targetBlock('customerio_reactnative')).not.toContain(`"${file}"`);
+    }
+  });
+
+  it('depends on remote React when React Native runs in remote mode', () => {
+    run({
+      packageRef: {
+        name: 'react-native',
+        url: 'https://github.com/facebook/react-native-spm.git',
+        version: '0.88.0',
+      },
+      products: [{ name: 'ReactHeaders', package: 'react-native-spm' }],
+    });
+    const text = manifest();
+    expect(text).toContain(
+      '.package(url: "https://github.com/facebook/react-native-spm.git", exact: "0.88.0")'
+    );
+    expect(text).not.toContain('React-GeneratedCode');
+  });
+
+  it('stops with a clear error when React Native passes no React dependency', () => {
+    expect(() => run(null)).toThrow('npx react-native spm update');
+  });
+});
+
+describe('package.json', () => {
+  const pkg = require('../package.json');
+
+  it('registers the plugin and ships it', () => {
+    expect(pkg.swiftpmConfig).toEqual({
+      name: 'customerio-reactnative',
+      autolinkingPlugin: './spm/autolinking-plugin.js',
+    });
+    expect(pkg.files).toContain('spm');
+    expect(
+      fs.existsSync(path.join(repoRoot, pkg.swiftpmConfig.autolinkingPlugin))
+    ).toBe(true);
+  });
+});
