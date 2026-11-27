@@ -78,6 +78,14 @@ project. If your project has more than one app target, name yours:
 node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --product-name YourApp
 ```
 
+On React Native 0.89:
+
+- `npx react-native spm` comes from `@react-native/community-cli-plugin`. The 0.89 template lists it in
+  `devDependencies`; add it at your React Native version if your app doesn't.
+- If your app target's build configurations are based on your own `.xcconfig` files, React Native asks
+  you to `#include` its generated `ios/ReactNativeSPM/ReactNativeSPM.xcconfig` from them and prints the
+  exact line. `#include?` also works on 0.88, where the file doesn't exist.
+
 Then:
 
 - **Keep an `ios/Podfile`, but only as a placeholder.** React Native's CLI finds the iOS project
@@ -148,6 +156,10 @@ Native 0.88 doesn't notice a `gradle.properties` created after the last sync at 
 - **"Package.swift is missing for library …"**: another library doesn't support SwiftPM mode. Run
   `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
   library's maintainer to ship a `Package.swift`, or stay on 7.x.
-- **"Location module is not enabled" (or geofence)**: set the switch from step 2 and rebuild.
+- **Location or geofence calls do nothing on iOS**: set the switch from step 2, run
+  `npx react-native spm update` and rebuild.
 - **`NativeLiveActivities` can't be found when compiling the AppDelegate or SceneDelegate**: set
   `customerio_live_activities_enabled=true`.
+- **Undefined symbols for `CioLocationGeofence` or `CioLocation` after turning a module off**: code
+  guarded by `#if canImport(...)` can still see the module an earlier build left in DerivedData.
+  Clean the build folder (**Product > Clean Build Folder**) once.

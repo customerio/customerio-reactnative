@@ -197,7 +197,7 @@ function reactPackageDeclarations(react, packageDir, codegenPackageDir) {
   return declarations;
 }
 
-/** The Package.swift text for one app's switches. Pure, so tests can compare whole manifests. */
+/** The Package.swift text for one app's switches. */
 function renderManifest({
   react,
   packageDir,
@@ -421,4 +421,3 @@ module.exports = customerioReactNativeSpmPlugin;
 module.exports.parseProperties = parseProperties;
 module.exports.readModuleSwitches = readModuleSwitches;
 module.exports.readNativeVersion = readNativeVersion;
-module.exports.renderManifest = renderManifest;

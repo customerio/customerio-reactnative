@@ -1,3 +1,7 @@
+// React Native 0.89+ writes its Swift Package Manager build settings here (`react-native spm`); the
+// app target's configurations are based on this file, so it has to pull them in. Optional for 0.88.
+#include? "../../../ReactNativeSPM/ReactNativeSPM.xcconfig"
+
 INFOPLIST_KEY_CFBundleDisplayName=React Native FCM
 PRODUCT_BUNDLE_IDENTIFIER=io.customer.rn-sample.fcm
 INFOPLIST_KEY_CFBundleIdentifier=io.customer.rn-sample.fcm
