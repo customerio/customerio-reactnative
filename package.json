@@ -170,6 +170,7 @@
   },
   "swiftpmConfig": {
     "name": "customerio-reactnative",
-    "autolinkingPlugin": "./spm/autolinking-plugin.js"
+    "autolinkingPlugin": "./spm/autolinking-plugin.js",
+    "scaffold": false
   }
 }

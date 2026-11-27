@@ -267,12 +267,12 @@ let package = Package(
     targets: [
         .target(
             name: ${quote(BRIDGE_TARGET)},
-            path: "root/ios/bridge"
+            path: "bridge"
         ),
         .target(
             name: ${quote(SWIFT_TARGET)},
             dependencies: ${list(swiftDependencies, '            ')},
-            path: "root/ios/wrappers",
+            path: "wrappers",
             sources: ${list(swiftSources.map(quote), '            ')},
             swiftSettings: ${list(
               defines.map((define) => `.define(${quote(define)})`),
@@ -282,12 +282,12 @@ let package = Package(
         .target(
             name: ${quote(OBJC_TARGET)},
             dependencies: ${list(objcDependencies, '            ')},
-            // The package directory itself, so the target can use the empty include/ the plugin
-            // writes next to root/: SwiftPM requires a public headers directory, and the glue has
-            // no public headers.
-            path: ".",
+            // A folder of its own holding a link to ios/wrappers and the empty include/ SwiftPM
+            // requires as a public headers directory (the glue has no public headers). SwiftPM
+            // scans a target's whole folder for resources, so the folder holds nothing else.
+            path: "objc",
             sources: ${list(
-              objcSources.map((source) => quote(`root/ios/wrappers/${source}`)),
+              objcSources.map((source) => quote(`wrappers/${source}`)),
               '            '
             )},
             publicHeadersPath: "include",
@@ -354,10 +354,18 @@ function customerioReactNativeSpmPlugin(
 
   const packageDir = path.join(context.outputDir, PACKAGE_NAME);
   fs.mkdirSync(packageDir, { recursive: true });
-  // SwiftPM only compiles sources inside the package directory, so the generated package reaches
-  // this library's sources through a link.
-  ensureSymlink(path.join(packageDir, 'root'), realPackageRoot);
-  fs.mkdirSync(path.join(packageDir, 'include'), { recursive: true });
+  // SwiftPM only compiles sources inside the package directory, so the package reaches this
+  // library's native sources through links. They point at the two source folders, not the package
+  // root, so tools that walk the app (TypeScript, Metro, Jest) don't find a second copy of the
+  // package's JavaScript under ios/build. The Objective-C++ target gets a folder of its own (see
+  // renderManifest).
+  ensureSymlink(
+    path.join(packageDir, 'bridge'),
+    path.join(realPackageRoot, 'ios', 'bridge')
+  );
+  ensureSymlink(path.join(packageDir, 'wrappers'), wrappersDir);
+  fs.mkdirSync(path.join(packageDir, 'objc', 'include'), { recursive: true });
+  ensureSymlink(path.join(packageDir, 'objc', 'wrappers'), wrappersDir);
 
   const manifest = renderManifest({
     react: context.react,

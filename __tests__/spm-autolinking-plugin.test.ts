@@ -184,9 +184,27 @@ describe('plugin', () => {
     expect(result.watchPaths).toContain(
       path.join(appRoot, 'android', 'gradle.properties')
     );
-    expect(fs.realpathSync(path.join(packageDir, 'root'))).toBe(
-      fs.realpathSync(repoRoot)
+    // Links reach the native sources only, never the package's JavaScript.
+    expect(fs.readdirSync(packageDir).sort()).toEqual([
+      'Package.swift',
+      'bridge',
+      'objc',
+      'wrappers',
+    ]);
+    expect(fs.realpathSync(path.join(packageDir, 'bridge'))).toBe(
+      fs.realpathSync(path.join(repoRoot, 'ios', 'bridge'))
     );
+    expect(fs.realpathSync(path.join(packageDir, 'wrappers'))).toBe(
+      fs.realpathSync(path.join(repoRoot, 'ios', 'wrappers'))
+    );
+    // The Objective-C++ target's folder reaches only the bridge sources.
+    expect(fs.realpathSync(path.join(packageDir, 'objc', 'wrappers'))).toBe(
+      fs.realpathSync(path.join(repoRoot, 'ios', 'wrappers'))
+    );
+    expect(fs.readdirSync(path.join(packageDir, 'objc')).sort()).toEqual([
+      'include',
+      'wrappers',
+    ]);
   });
 
   it('pins customerio-ios to package.json and links both push providers', () => {
@@ -319,7 +337,7 @@ describe('plugin', () => {
     }
     for (const file of objc) {
       expect(targetBlock('CustomerIOReactNativeObjC')).toContain(
-        `"root/ios/wrappers/${file}"`
+        `"wrappers/${file}"`
       );
       expect(targetBlock('customerio_reactnative')).not.toContain(`"${file}"`);
     }
@@ -353,6 +371,9 @@ describe('package.json', () => {
     expect(pkg.swiftpmConfig).toEqual({
       name: 'customerio-reactnative',
       autolinkingPlugin: './spm/autolinking-plugin.js',
+      // `npx react-native spm scaffold` would otherwise translate the podspec into an unused
+      // Package.swift inside the installed package.
+      scaffold: false,
     });
     expect(pkg.files).toContain('spm');
     expect(
