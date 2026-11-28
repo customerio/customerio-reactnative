@@ -150,7 +150,7 @@ Every native library in the app has to support this mode.
    and **LiveActivities_Templates** to the widget target.
 
 4. FCM apps add FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the app target.
-   React Native Firebase doesn't build in this mode yet.
+   React Native Firebase doesn't build in this mode; apps using it install with CocoaPods.
 
 #### Both
 
@@ -264,8 +264,13 @@ The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at r
 Firebase of its own. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at
 launch. On CocoaPods, `pod 'customerio-reactnative/fcm'` adds FirebaseMessaging from firebase-ios-sdk's
 Swift package; in Swift Package Manager mode, add FirebaseMessaging from
-`https://github.com/firebase/firebase-ios-sdk` to the app target. 8.0 hasn't been tested with React
-Native Firebase yet, so apps using it stay on 7.x for now.
+`https://github.com/firebase/firebase-ios-sdk` to the app target.
+
+Apps with React Native Firebase install with CocoaPods and leave out the `fcm` subspec: React Native Firebase
+supplies FirebaseMessaging. Its default (Firebase from Swift packages) needs React Native Firebase 26.3.3 or
+later and `use_frameworks! :linkage => :dynamic`; with `$RNFirebaseDisableSPM = true` (Firebase from pods), use
+static frameworks. Tested with React Native Firebase 26.4.2 (both) and 27.2.0 (its default); the
+[migration guide](docs/migrate-7-to-8.md#a4-react-native-firebase) has the AppDelegate details.
 
 ---
 
