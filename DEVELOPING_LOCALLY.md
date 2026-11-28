@@ -92,9 +92,11 @@ wrapper code**:
 
 ## iOS
 
-iOS builds through React Native's Swift Package Manager mode. The bridge source under
-`ios/wrappers/inbox/` mirrors `ios/wrappers/inapp/inline/`, and the generated Swift package
-(`spm/autolinking-plugin.js`) links customerio-ios's `MessagingInbox` product, which brings Jist.
+The example app builds iOS through React Native's Swift Package Manager mode; apps can also build with
+CocoaPods, where `customerio-reactnative.podspec` adds the same customerio-ios products as Swift packages
+(`ios/cocoapods_swift_packages.rb`). The bridge source under `ios/wrappers/inbox/` mirrors
+`ios/wrappers/inapp/inline/`, and both paths link customerio-ios's `MessagingInbox` product, which brings
+Jist.
 The components host the SwiftUI views through `UIHostingController`.
 
 iOS native SwiftUI source reference: `wt-inbox-ios-fix` (branch `inbox-animation-and-data-fix`),

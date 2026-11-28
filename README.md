@@ -6,7 +6,7 @@
 
 [![npm version](https://img.shields.io/npm/v/customerio-reactnative.svg)](https://www.npmjs.com/package/customerio-reactnative)
 [![npm downloads](https://img.shields.io/npm/dm/customerio-reactnative)](https://www.npmjs.com/package/customerio-reactnative)
-![min React Native version is 0.77 on Android and 0.88 on iOS](https://img.shields.io/badge/min%20React%20Native-0.77%20Android%20%7C%200.88%20iOS-purple)
+![min React Native version is 0.77 on Android and 0.79 on iOS](https://img.shields.io/badge/min%20React%20Native-0.77%20Android%20%7C%200.79%20iOS-purple)
 ![min Android SDK version is 24](https://img.shields.io/badge/min%20Android%20SDK-24-green)
 ![min iOS version is 15.1](https://img.shields.io/badge/min%20iOS%20version-15.1-blue)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.0-4baaaa.svg)](CODE_OF_CONDUCT.md)
@@ -24,7 +24,7 @@ The official Customer.io SDK for React Native enables you to integrate mobile me
 
 | | Minimum | Where it comes from |
 |---|---|---|
-| React Native | 0.77 on Android, 0.88 on iOS; New Architecture enabled | On iOS the SDK installs only through React Native's Swift Package Manager mode (since 8.0.0), whose settings React Native reads from `package.json` starting with 0.88. The SDK supports only the New Architecture (since 6.0.0). Its Android module applies the Compose compiler plugin with your app's Kotlin version, which needs Kotlin 2.0 or later; React Native 0.77 is the first release whose template uses Kotlin 2.0. |
+| React Native | 0.77 on Android; on iOS 0.79 with CocoaPods, 0.88 in React Native's Swift Package Manager mode; New Architecture enabled | On iOS the SDK gets customerio-ios from its Swift package (since 8.0.0), through CocoaPods or React Native's Swift Package Manager mode, whose settings React Native reads from `package.json` starting with 0.88. On CocoaPods, React Native before 0.79 doesn't register the SDK's TurboModules (7.x neither). The SDK supports only the New Architecture (since 6.0.0). Its Android module applies the Compose compiler plugin with your app's Kotlin version, which needs Kotlin 2.0 or later; React Native 0.77 is the first release whose template uses Kotlin 2.0. |
 | iOS | 15.1 | React Native 0.76 and later require iOS 15.1. |
 | Android | API 24 (Android 7.0) | React Native 0.76 and later require API 24. |
 | Android build | `compileSdkVersion` 36, Android Gradle Plugin 8.9.1 | The native Android SDK depends on AndroidX Core 1.17, which requires both. |
@@ -33,18 +33,17 @@ The native Customer.io SDKs (5.0.0) require iOS 15 and API 24, which these React
 already cover.
 
 Apps created from the React Native 0.81 template or later meet the Android build requirement as
-generated. CI builds Android template apps with React Native 0.81 and 0.88, and iOS template apps
-with React Native 0.88 and 0.89 plus the example app and the scene E2E host, all in Swift Package
-Manager mode. On React Native 0.77 to 0.80, update the app's Android build:
+generated. CI builds Android template apps with React Native 0.81 and 0.88; iOS template apps with
+React Native 0.79, 0.88 and 0.89 on CocoaPods (without `use_frameworks!`, and with static and
+dynamic frameworks) and with 0.88 and 0.89 in Swift Package Manager mode; and the example app and the
+scene E2E host in Swift Package Manager mode. On React Native 0.77 to 0.80, update the app's Android build:
 
 - Set `compileSdkVersion = 36` and `buildToolsVersion = "36.0.0"` in `android/build.gradle`.
 - On 0.77 to 0.79, also raise the Android Gradle Plugin to 8.9.1 or later
   (`classpath("com.android.tools.build:gradle:8.9.1")`), which needs Gradle 8.11.1 or later in
   `android/gradle/wrapper/gradle-wrapper.properties`.
 
-Apps that can't move to React Native's Swift Package Manager mode stay on 7.x, which installs through
-CocoaPods. Expo apps stay on 7.x until a customerio-expo-plugin release supports Expo's Swift Package
-Manager preview.
+Expo apps keep customerio-reactnative 7.x until the customerio-expo-plugin release that supports 8.0.
 
 ---
 
@@ -56,9 +55,69 @@ npm install customerio-reactnative
 
 ### iOS
 
-The SDK installs through React Native's Swift Package Manager mode. Every native library in the app has
-to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
+From 8.0, the SDK gets the native Customer.io iOS SDK (customerio-ios) from its Swift package, whichever
+way your app builds its native libraries; no Customer.io pod is installed. Coming from 7.x, follow the
 [migration guide](docs/migrate-7-to-8.md).
+
+#### CocoaPods
+
+Apps that install their pods with CocoaPods keep doing so. `pod install` adds customerio-ios to the SDK's
+pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
+
+1. Turn on the optional modules you use at the top of `ios/Podfile`, before any target. All are off by
+   default; geofence turns on location as well.
+
+   ```ruby
+   $customerio_location_enabled = true
+   $customerio_geofence_enabled = true
+   $customerio_live_activities_enabled = true
+   ```
+
+   Without any of these globals, the SDK reads the same switches from `android/gradle.properties` (below).
+
+2. Install, and again after changing a switch:
+
+   ```bash
+   cd ios && pod install
+   ```
+
+3. Rich push: add the rich push pod to your Notification Service Extension target. It links customerio-ios's
+   push product from its Swift package and compiles none of the React Native bridge:
+
+   ```ruby
+   target 'NotificationService' do
+     pod 'customerio-reactnative-richpush/apn', :path => '../node_modules/customerio-reactnative' # or /fcm
+   end
+   ```
+
+4. Live Activities: add `https://github.com/customerio/customerio-ios.git` to the project in Xcode
+   (**File > Add Package Dependencies**, **Exact Version**: the `cioNativeiOSSdkVersion` in the SDK's
+   `package.json`), and add **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget
+   target.
+
+5. FCM apps that don't have FirebaseMessaging yet can add it through the SDK:
+   `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'` adds
+   FirebaseMessaging from firebase-ios-sdk's Swift package (8.7 up to, not including, 14, as in 7.x). The
+   AppDelegate imports `FirebaseCore` and `FirebaseMessaging` from it (in place of `import Firebase`), with
+   `CioMessagingPushFCM` and `CioFirebaseWrapper`.
+
+On React Native before 0.84, React Native builds its `fmt` dependency from source, and Xcode 27.2 rejects
+it with a `consteval` error, with or without this SDK. Build `fmt` as C++17 in your Podfile's `post_install`,
+after `react_native_post_install`:
+
+```ruby
+installer.pods_project.targets.each do |target|
+  next unless target.name == 'fmt'
+  target.build_configurations.each { |config| config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17' }
+end
+```
+
+If Xcode rejects other pods' deployment targets, see the
+[deployment-target guide](docs/cocoapods-deployment-target-normalization.md).
+
+#### React Native's Swift Package Manager mode (React Native 0.88+)
+
+Every native library in the app has to support this mode.
 
 1. Apps still on CocoaPods convert once, then commit the changes to the Xcode project. On React
    Native 0.88, keep an `ios/Podfile` (React Native's CLI finds the iOS project through it) with only a
@@ -90,9 +149,12 @@ to support it; if one doesn't, stay on 7.x. Coming from 7.x, follow the
    **MessagingPushFCM** to the Notification Service Extension target, and **LiveActivities_Attributes**
    and **LiveActivities_Templates** to the widget target.
 
-Both push providers are linked; the AppDelegate picks one. FCM apps add FirebaseMessaging from
-`https://github.com/firebase/firebase-ios-sdk` to the app target. APN apps get no Firebase. React Native
-Firebase doesn't build in React Native's Swift Package Manager mode yet, so apps using it stay on 7.x.
+4. FCM apps add FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the app target.
+   React Native Firebase doesn't build in this mode yet.
+
+#### Both
+
+Both push providers are linked; the AppDelegate picks one. APN apps get no Firebase.
 
 ---
 
@@ -199,16 +261,17 @@ This release's compatibility scope is one simultaneous window scene. Multiple si
 ### iOS FCM
 
 The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and adds no
-Firebase of its own. Add FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the
-app target. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at launch.
-React Native Firebase (27.2) doesn't build in React Native's Swift Package Manager mode, so apps using
-it stay on 7.x, whose `fcm-core` subspec works with it.
+Firebase of its own. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at
+launch. On CocoaPods, `pod 'customerio-reactnative/fcm'` adds FirebaseMessaging from firebase-ios-sdk's
+Swift package; in Swift Package Manager mode, add FirebaseMessaging from
+`https://github.com/firebase/firebase-ios-sdk` to the app target. 8.0 hasn't been tested with React
+Native Firebase yet, so apps using it stay on 7.x for now.
 
 ---
 
 ## 🔴 Live Activities
 
-Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, set `customerio_live_activities_enabled=true` in `android/gradle.properties`, and add a Widget Extension that renders the SDK's built-in templates (see [iOS installation](#ios)). Without the `Info.plist` key, iOS refuses to start any activity:
+Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, turn the module on (`$customerio_live_activities_enabled = true` in the Podfile on CocoaPods, `customerio_live_activities_enabled=true` in `android/gradle.properties` in Swift Package Manager mode), and add a Widget Extension that renders the SDK's built-in templates (see [iOS installation](#ios)). Without the `Info.plist` key, iOS refuses to start any activity:
 
 ```xml
 <key>NSSupportsLiveActivities</key>

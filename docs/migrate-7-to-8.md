@@ -1,35 +1,31 @@
 # Migrating from 7.x to 8.0
 
-Version 8.0 changes how the SDK installs on iOS. Android and the JavaScript API are unchanged.
+Version 8.0 changes how the native Customer.io iOS SDK (customerio-ios) reaches your app. Android and the
+JavaScript API are unchanged.
 
 ## What changed
 
-- **iOS installs through React Native's Swift Package Manager (SwiftPM) mode only.** SwiftPM mode
-  (`npx react-native spm`) builds the app's native libraries as Swift packages instead of CocoaPods
-  pods. It ships with React Native 0.87 as a preview, keeps its settings in `package.json` from 0.88,
-  and is planned to become React Native's default in 0.89.
-- **CocoaPods is no longer supported.** CocoaPods' central repository (trunk) stops accepting new
-  versions on December 2, 2026, so new versions of the native Customer.io iOS SDK (customerio-ios)
-  can't be published there. Running `pod install` with 8.0 stops with a message that points here.
-- **Subspecs are gone.** The optional iOS modules are switched on in `android/gradle.properties`, the
-  file the Android build already reads, and both push providers are always available.
-- **The rich push podspec is gone.** The Notification Service Extension gets customerio-ios as a Swift
-  package in Xcode.
-
-If your app can't move to SwiftPM mode yet, stay on 7.x. 7.4.0 ships customerio-ios 5.3.1, the last
-version on CocoaPods trunk.
+- **customerio-ios comes from its Swift package, never from a CocoaPods pod.** CocoaPods' central
+  repository (trunk) stops accepting new versions on December 2, 2026, so new customerio-ios versions
+  can't be published there. 7.4.0 ships customerio-ios 5.3.1, the last version on trunk.
+- **Your app can keep CocoaPods.** `pod install` adds customerio-ios to the SDK's pod as a Swift package,
+  through React Native's `spm_dependency`. Or move to React Native's Swift Package Manager mode
+  (`npx react-native spm`), which builds every native library as a Swift package.
+- **No Customer.io pod is installed.** Podfile lines for customerio-ios's own pods (`CustomerIO*`,
+  `CioFirebaseWrapper`, `CustomerIOLiveActivities*`) stop `pod install` with a message saying what replaces
+  them.
+- **Subspecs become switches.** The optional iOS modules (location, geofence, live activities) are
+  switched on with Podfile globals or `android/gradle.properties`, and both push providers are always
+  available. On CocoaPods, the 7.x subspecs still work and print a deprecation note.
 
 ## Before you start
 
-- **React Native 0.88 or later** with the New Architecture.
-- **Every native library in the app must work in SwiftPM mode.** React Native builds the whole app one
-  way or the other. A library works when it ships a `Package.swift`, provides a SwiftPM autolinking
-  plugin, or can be converted with `npx react-native spm scaffold`. Check before you start: if one of
-  your libraries can't be built, stay on 7.x until it can.
-- **Expo apps** keep customerio-reactnative 7.x until a customerio-expo-plugin release supports
-  Expo's SwiftPM preview (`experiments.swiftPackageManager`, Expo SDK 58+).
-- **Apps using React Native Firebase** keep 7.x for now. React Native Firebase (27.2) ships no
-  `Package.swift` and mixes Swift with Objective-C, so React Native's SwiftPM mode can't build it.
+- **React Native with the New Architecture:** 0.79 or later on CocoaPods, 0.88 or later in Swift
+  Package Manager mode. On CocoaPods, React Native before 0.79 doesn't register the SDK's
+  TurboModules; 7.x fails the same way there.
+- **Expo apps** keep customerio-reactnative 7.x until the customerio-expo-plugin release that supports 8.0.
+- **Apps using React Native Firebase** keep 7.x for now: 8.0 hasn't been tested with it. React Native
+  Firebase (27.2) ships no `Package.swift`, so it doesn't build in Swift Package Manager mode at all.
 
 ## 1. Update the package
 
@@ -37,32 +33,84 @@ version on CocoaPods trunk.
 npm install customerio-reactnative@^8
 ```
 
-## 2. Move your subspecs to gradle.properties
+Then follow **A** to keep CocoaPods, or **B** to move to Swift Package Manager mode.
 
-In 7.x you picked iOS features with Podfile subspecs. In 8.0 the SDK's SwiftPM plugin reads these keys
-from `android/gradle.properties` next to your app's `package.json`, the same keys the Android build
-uses:
+## A. Keep CocoaPods
 
-| 7.x Podfile subspec | 8.0 |
+### A1. Move your subspecs to Podfile globals
+
+7.x Podfiles keep installing: each subspec still does what it did and prints a deprecation note. To
+silence the notes, set the switches at the top of `ios/Podfile`, before any target, and drop the
+subspecs:
+
+| 7.x Podfile | 8.0 |
 |---|---|
-| `nopush`, `apn`, `fcm`, `fcm-core` | Nothing. MessagingPushAPN and MessagingPushFCM are both linked; your AppDelegate picks one, as before. FCM apps add Firebase themselves (step 5). |
-| `location` | `customerio_location_enabled=true` |
-| `geofence` | `customerio_geofence_enabled=true` (turns on location as well) |
-| `liveactivities` | `customerio_live_activities_enabled=true` |
+| `pod 'customerio-reactnative/apn'`, `/nopush`, `/fcm-core` | Nothing (autolinking adds the pod). MessagingPushAPN and MessagingPushFCM are both linked; your AppDelegate picks one, as before. |
+| `pod 'customerio-reactnative/fcm'` | Unchanged: it adds FirebaseMessaging, now from firebase-ios-sdk's Swift package (8.7 up to, not including, 14, as in 7.x). Leave it out if your app already has FirebaseMessaging. |
+| `location` subspec | `$customerio_location_enabled = true` |
+| `geofence` subspec | `$customerio_geofence_enabled = true` (turns on location as well) |
+| `liveactivities` subspec | `$customerio_live_activities_enabled = true` |
 
-```properties
-# android/gradle.properties
-customerio_location_enabled=true
-customerio_geofence_enabled=true
-customerio_live_activities_enabled=true
+```ruby
+# ios/Podfile, at the top
+$customerio_location_enabled = true
+$customerio_geofence_enabled = true
+$customerio_live_activities_enabled = true
 ```
 
-The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1` turn a module on.
-A module that is off is still callable from JavaScript, as in 7.x without the subspec: location and
-geofence calls do nothing, without an error or a warning; the live activity `start`, `update` and `end`
-calls reject with `live_activity_module_unavailable`, and `handleWidgetUrl` returns the URL unchanged.
+The modules are off by default. Without any of these globals, the SDK reads the same switches from
+`android/gradle.properties` (see B2). Run `pod install` after changing a switch. A module that is off is
+still callable from JavaScript, as in 7.x without the subspec: location and geofence calls do nothing,
+without an error or a warning; the live activity `start`, `update` and `end` calls reject with
+`live_activity_module_unavailable`, and `handleWidgetUrl` returns the URL unchanged.
 
-## 3. Convert the app to SwiftPM mode
+### A2. Extensions
+
+- **Notification Service Extension** (rich push): keep `pod 'customerio-reactnative-richpush/apn'` (or
+  `/fcm`). It now links customerio-ios's MessagingPushAPN or MessagingPushFCM product from its Swift
+  package instead of a pod. The extension code doesn't change.
+- **Live Activity widget**: remove `pod 'CustomerIOLiveActivitiesAttributes'` and
+  `pod 'CustomerIOLiveActivitiesTemplates'`. In Xcode, open **File > Add Package Dependencies**, enter
+  `https://github.com/customerio/customerio-ios.git`, choose **Exact Version** with the
+  `cioNativeiOSSdkVersion` from `node_modules/customerio-reactnative/package.json` (for example `5.3.1`),
+  and add **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget target. The
+  version must match the SDK's: both resolve in your workspace as one package.
+
+### A3. Install and build
+
+```bash
+cd ios && pod install
+```
+
+It works without `use_frameworks!` and with static or dynamic frameworks. Keep building the
+`.xcworkspace`. If your Podfile requires the 7.x deployment-target helper
+(`ios/cocoapods_deployment_target.rb`), it keeps working; see the
+[deployment-target guide](cocoapods-deployment-target-normalization.md).
+
+On React Native before 0.84, React Native builds its `fmt` dependency from source, and Xcode 27.2 rejects
+it with a `consteval` error, with or without this SDK. Build `fmt` as C++17 in your Podfile's
+`post_install`, after `react_native_post_install`:
+
+```ruby
+installer.pods_project.targets.each do |target|
+  next unless target.name == 'fmt'
+  target.build_configurations.each { |config| config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17' }
+end
+```
+
+Your Swift code doesn't change: `import customerio_reactnative`, `import CioMessagingPushAPN` or
+`import CioMessagingPushFCM` work as before. FCM apps that get FirebaseMessaging through the `fcm` subspec now
+get it from Firebase's Swift package. Import `FirebaseCore` and `FirebaseMessaging` from it, in place of
+`import Firebase` (only those two are tested), and keep `import CioFirebaseWrapper`, which provides
+`MessagingPushFCM.initialize`.
+
+## B. Move to React Native's Swift Package Manager mode
+
+Every native library in the app must work in this mode: React Native builds the whole app one way or
+the other. A library works when it ships a `Package.swift`, provides a SwiftPM autolinking plugin, or can
+be converted with `npx react-native spm scaffold`. If one of your libraries can't be built, use A.
+
+### B1. Convert the app
 
 From your app's directory:
 
@@ -104,7 +152,28 @@ Your Customer.io Swift code doesn't change: `import customerio_reactnative`,
 `import CioMessagingPushAPN` or `import CioMessagingPushFCM` work as before. FCM apps import
 `FirebaseCore` and `FirebaseMessaging` from Firebase's Swift package, as the example app does.
 
-## 4. Add customerio-ios to your app extensions
+### B2. Move your subspecs to gradle.properties
+
+In SwiftPM mode, the SDK's SwiftPM plugin reads these keys from `android/gradle.properties` next to your
+app's `package.json`, the same keys the Android build uses:
+
+| 7.x Podfile subspec | 8.0 |
+|---|---|
+| `nopush`, `apn`, `fcm`, `fcm-core` | Nothing. MessagingPushAPN and MessagingPushFCM are both linked; your AppDelegate picks one, as before. FCM apps add Firebase themselves (B4). |
+| `location` | `customerio_location_enabled=true` |
+| `geofence` | `customerio_geofence_enabled=true` (turns on location as well) |
+| `liveactivities` | `customerio_live_activities_enabled=true` |
+
+```properties
+# android/gradle.properties
+customerio_location_enabled=true
+customerio_geofence_enabled=true
+customerio_live_activities_enabled=true
+```
+
+The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1` turn a module on.
+
+### B3. Add customerio-ios to your app extensions
 
 React Native's packages reach your app target only, so app extensions add customerio-ios themselves.
 In Xcode, open **File > Add Package Dependencies**, enter
@@ -120,18 +189,17 @@ The SDK pins that exact version, and SwiftPM resolves your range to it.
 
 The extension code doesn't change.
 
-## 5. Firebase (FCM apps only)
+### B4. Firebase (FCM apps only)
 
 The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and brings no
 Firebase of its own. APN apps get no Firebase.
 
 Add `https://github.com/firebase/firebase-ios-sdk` in **File > Add Package Dependencies** and add
-**FirebaseMessaging** to your app target. (Apps that get Firebase from React Native Firebase stay on
-7.x for now; see "Before you start".)
+**FirebaseMessaging** to your app target.
 
 Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the app at launch, as in 7.x.
 
-## 6. Build
+### B5. Build
 
 ```bash
 npx react-native run-ios
@@ -144,7 +212,7 @@ compiles the old modules and reports "its Swift package changed during this buil
 build uses the new ones. React Native 0.88 doesn't notice a `gradle.properties` created after the last
 sync at all, so run `spm update` in that case.
 
-### CI
+#### CI
 
 - Replace `pod install` with `npx react-native spm update` after `npm ci`.
 - Build with `-project ios/YourApp.xcodeproj` instead of `-workspace`.
@@ -153,15 +221,15 @@ sync at all, so run `spm update` in that case.
 
 ## Troubleshooting
 
-- **`pod install` reports "customerio-reactnative 8.x supports only React Native's Swift Package
-  Manager mode"**: the app still installs through CocoaPods. Follow step 3, or stay on 7.x.
-- **"Package.swift is missing for library …"**: another library doesn't support SwiftPM mode. Run
-  `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
-  library's maintainer to ship a `Package.swift`, or stay on 7.x.
-- **Location or geofence calls do nothing on iOS**: set the switch from step 2, run
-  `npx react-native spm update` and rebuild.
-- **`NativeLiveActivities` can't be found when compiling the AppDelegate or SceneDelegate**: set
-  `customerio_live_activities_enabled=true`.
+- **`pod install` stops with "customerio-reactnative 8 gets customerio-ios from its Swift package and
+  can't be installed with customerio-ios's CocoaPods pods"**: remove the Podfile lines it names (A2).
+- **"Package.swift is missing for library …"** (SwiftPM mode): another library doesn't support SwiftPM
+  mode. Run `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
+  library's maintainer to ship a `Package.swift`, or use CocoaPods (A).
+- **Location or geofence calls do nothing on iOS**: set the switch (A1 or B2), then run `pod install` or
+  `npx react-native spm update`, and rebuild.
+- **`NativeLiveActivities` can't be found when compiling the AppDelegate or SceneDelegate**: turn on live
+  activities (A1 or B2).
 - **Undefined symbols for `CioLocationGeofence` or `CioLocation` after turning a module off**: code
   guarded by `#if canImport(...)` can still see the module an earlier build left in DerivedData.
   Clean the build folder (**Product > Clean Build Folder**) once.
