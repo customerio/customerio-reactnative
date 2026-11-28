@@ -1,5 +1,8 @@
 import CioMessagingInApp
+#if canImport(CustomerIOReactNativeBridge)
+// A separate module in SwiftPM mode; under CocoaPods the protocols come from this pod's own module.
 import CustomerIOReactNativeBridge
+#endif
 import Foundation
 import UIKit
 

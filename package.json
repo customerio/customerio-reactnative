@@ -27,6 +27,7 @@
     "ios",
     "cpp",
     "*.podspec",
+    "*.podspec.json",
     "spm",
     "docs/cocoapods-deployment-target-normalization.md",
     "react-native.config.js",

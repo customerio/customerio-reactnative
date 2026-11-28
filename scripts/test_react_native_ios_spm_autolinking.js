@@ -161,6 +161,10 @@ const [archive] = JSON.parse(
 const packaged = new Set(archive.files.map((file) => file.path));
 for (const required of [
   `${packageName}.podspec`,
+  `${packageName}-richpush.podspec.json`,
+  'ios/cocoapods_swift_packages.rb',
+  'ios/cocoapods_deployment_target.rb',
+  'ios/richpush/CustomerIOReactNativeRichPush.m',
   packageManifest.swiftpmConfig.autolinkingPlugin.replace(/^\.\//, ''),
   'ios/bridge/CustomerIOReactNativeBridge.m',
   'ios/bridge/include/CustomerIOReactNativeBridge/CustomerIOReactNativeBridge.h',

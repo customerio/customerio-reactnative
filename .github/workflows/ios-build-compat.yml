@@ -1,8 +1,9 @@
 name: iOS build compatibility
 
-# Builds a stock React Native template app against the packed SDK in React Native's Swift Package
-# Manager mode, the only way the SDK installs on iOS. The example app carries extra setup; this is
-# what a customer's app looks like after following the migration guide.
+# Builds a stock React Native template app against the packed SDK both ways it installs on iOS: React
+# Native's Swift Package Manager mode, and CocoaPods (customerio-ios still comes from its Swift package,
+# with a rich push extension on customerio-reactnative-richpush). The example app carries extra setup;
+# this is what a customer's app looks like after following the README.
 on:
   pull_request:
     paths:
@@ -10,6 +11,7 @@ on:
       - 'spm/**'
       - 'src/specs/**'
       - '*.podspec'
+      - 'scripts/add_ios_notification_service_extension.rb'
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/build-ios-template-host.sh'
@@ -28,7 +30,7 @@ concurrency:
 
 jobs:
   template-host:
-    name: RN ${{ matrix.rn }} (${{ matrix.mode }})
+    name: RN ${{ matrix.rn }} ${{ matrix.integration }} ${{ matrix.frameworks }} (${{ matrix.mode }})
     # iOS builds run on the xcode-27 image (GitHub-hosted public preview, actions/runner-images#14404).
     runs-on: xcode-27
     timeout-minutes: 60
@@ -36,16 +38,45 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Oldest supported React Native, as a new app starts: no optional modules.
+          # SwiftPM mode. Oldest supported React Native, as a new app starts: no optional modules.
           - rn: '0.88.0'
             cli: '20.2.0'
+            integration: swiftpm
+            frameworks: none
             mode: modules-off
           - rn: '0.88.0'
             cli: '20.2.0'
+            integration: swiftpm
+            frameworks: none
             mode: modules-on
           # Next React Native, where SwiftPM mode is planned to become the default.
           - rn: '0.89.0-rc.3'
             cli: '21.0.0'
+            integration: swiftpm
+            frameworks: none
+            mode: modules-on
+          # CocoaPods. Oldest React Native that works end to end on this path.
+          - rn: '0.79.7'
+            cli: '18.0.0'
+            integration: cocoapods
+            frameworks: none
+            mode: modules-off
+          # React Native 0.87-0.88 move a static pod's build products and its app module map path;
+          # ios/cocoapods_swift_packages.rb takes our pods out of that code, so check it still does.
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: static
+            mode: modules-on
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: dynamic
+            mode: modules-off
+          - rn: '0.89.0-rc.3'
+            cli: '21.0.0'
+            integration: cocoapods
+            frameworks: none
             mode: modules-on
     steps:
       - uses: actions/checkout@v7
@@ -60,7 +91,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
-      # The template's Gemfile brings CocoaPods, which `spm add --deintegrate` runs.
+      # The template's Gemfile brings CocoaPods, which `spm add --deintegrate` and the CocoaPods jobs run.
       - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
         with:
           ruby-version: '3.4'
@@ -76,4 +107,6 @@ jobs:
           RN_VERSION: ${{ matrix.rn }}
           RN_CLI_VERSION: ${{ matrix.cli }}
           CIO_HOST_PARENT: ${{ runner.temp }}/ios-host
+          CIO_IOS_INTEGRATION: ${{ matrix.integration }}
+          CIO_USE_FRAMEWORKS: ${{ matrix.frameworks }}
         run: scripts/build-ios-template-host.sh ${{ matrix.mode }}
