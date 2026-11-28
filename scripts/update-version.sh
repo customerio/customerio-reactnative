@@ -24,17 +24,3 @@ echo "Updating customer_io_config.xml at: $SDK_CONFIG_XML_FILE to new version: $
 sd "<string name=\"$SDK_CONFIG_CLIENT_VERSION_KEY\">.*</string>" "<string name=\"$SDK_CONFIG_CLIENT_VERSION_KEY\">$NEW_VERSION</string>" $SDK_CONFIG_XML_FILE
 echo "Done! Showing changes to confirm:"
 git diff $SDK_CONFIG_XML_FILE
-
-# Update the version in the rich push podspec, which is JSON (see customerio-reactnative.podspec)
-RICH_PUSH_PODSPEC_FILE="customerio-reactnative-richpush.podspec.json"
-echo "Updating $RICH_PUSH_PODSPEC_FILE to new version: $NEW_VERSION"
-node -e '
-  const fs = require("fs");
-  const [file, version] = process.argv.slice(1);
-  const spec = JSON.parse(fs.readFileSync(file, "utf8"));
-  spec.version = version;
-  spec.source.tag = version;
-  fs.writeFileSync(file, JSON.stringify(spec, null, 2) + "\n");
-' "$RICH_PUSH_PODSPEC_FILE" "$NEW_VERSION"
-echo "Done! Showing changes to confirm:"
-git diff $RICH_PUSH_PODSPEC_FILE

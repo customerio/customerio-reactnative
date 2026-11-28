@@ -14,6 +14,8 @@
 #                        cocoapods: keep CocoaPods, add a rich push extension with
 #                        customerio-reactnative-richpush/apn, and run `pod install`
 #   CIO_USE_FRAMEWORKS   cocoapods only: none (default), static or dynamic, as USE_FRAMEWORKS
+#   CIO_SECOND_APP_TARGET cocoapods only: 1 adds a second app target whose 7.x subspec differs from the
+#                        first's (location vs liveactivities) and builds both in one scheme; use modules-off
 #   CIO_PACKAGE_TARBALL  install this packed SDK instead of running `npm pack` on the checkout
 #   CIO_HOST_PARENT      generate the host here and keep it, instead of in a temporary directory
 
@@ -27,6 +29,7 @@ RN_VERSION="${RN_VERSION:-0.88.0}"
 RN_CLI_VERSION="${RN_CLI_VERSION:-20.2.0}"
 INTEGRATION="${CIO_IOS_INTEGRATION:-swiftpm}"
 USE_FRAMEWORKS_MODE="${CIO_USE_FRAMEWORKS:-none}"
+SECOND_APP_TARGET="${CIO_SECOND_APP_TARGET:-0}"
 case "$INTEGRATION/$USE_FRAMEWORKS_MODE" in
   swiftpm/none | cocoapods/none | cocoapods/static | cocoapods/dynamic) ;;
   *)
@@ -116,6 +119,9 @@ if [[ "$INTEGRATION" == swiftpm ]]; then
   container=(-project "ios/$APP_NAME.xcodeproj")
 else
   bundle exec ruby "$REPO_ROOT/scripts/add_ios_notification_service_extension.rb" "$host" "$APP_NAME"
+  if [[ "$SECOND_APP_TARGET" == 1 ]]; then
+    bundle exec ruby "$REPO_ROOT/scripts/add_ios_second_app_target.rb" "$host" "$APP_NAME"
+  fi
   # React Native before 0.84 builds fmt from source by default, and Xcode 27 rejects fmt 11's consteval
   # checks in C++20 (React Native's own pods, with or without this SDK). Apps on those versions need the
   # same workaround, or React Native's prebuilt dependencies.
@@ -138,9 +144,11 @@ fi
 
 echo "Building $APP_NAME (React Native $RN_VERSION, $mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE):"
 derived_data="$host_parent/DerivedData"
+scheme="$APP_NAME"
+[[ "$SECOND_APP_TARGET" == 1 ]] && scheme="${APP_NAME}Both"
 xcodebuild \
   "${container[@]}" \
-  -scheme "$APP_NAME" \
+  -scheme "$scheme" \
   -configuration Release \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
@@ -164,14 +172,27 @@ require_class() {
 for class in RCTNativeCustomerIO RCTNativeMessagingPush RCTInlineMessageNative RCTNotificationInboxViewNative; do
   require_class "$class"
 done
-for class in NativeCustomerIOLocation NativeCustomerIOGeofence NativeCustomerIOLiveActivities; do
-  if [[ "$modules_enabled" == true ]]; then
-    require_class "$class"
-  elif grep -qx "$class" <<< "$classes"; then
-    echo "error: $APP_NAME links $class although the module is off" >&2
-    exit 1
-  fi
-done
+if [[ "$SECOND_APP_TARGET" == 1 ]]; then
+  # Each app gets its own variant of the pod: the first's location subspec, the second's live activities.
+  require_class NativeCustomerIOLocation
+  ! grep -qx NativeCustomerIOLiveActivities <<< "$classes" ||
+    { echo "error: $APP_NAME links the second target's live activities variant" >&2; exit 1; }
+  second="$derived_data/Build/Products/Release-iphonesimulator/${APP_NAME}Two.app/${APP_NAME}Two"
+  second_classes="$(nm -U "$second" | sed -n 's/.*_OBJC_CLASS_\$_\(.*\)$/\1/p' | sort -u)"
+  grep -qx NativeCustomerIOLiveActivities <<< "$second_classes" ||
+    { echo "error: ${APP_NAME}Two is missing NativeCustomerIOLiveActivities" >&2; exit 1; }
+  ! grep -qx NativeCustomerIOLocation <<< "$second_classes" ||
+    { echo "error: ${APP_NAME}Two links the first target's location variant" >&2; exit 1; }
+else
+  for class in NativeCustomerIOLocation NativeCustomerIOGeofence NativeCustomerIOLiveActivities; do
+    if [[ "$modules_enabled" == true ]]; then
+      require_class "$class"
+    elif grep -qx "$class" <<< "$classes"; then
+      echo "error: $APP_NAME links $class although the module is off" >&2
+      exit 1
+    fi
+  done
+fi
 if [[ "$INTEGRATION" == cocoapods ]]; then
   # The rich push extension links MessagingPushAPN through customerio-reactnative-richpush, a static pod in
   # every linkage mode, so the push code is in the extension's own executable.
@@ -183,4 +204,4 @@ if [[ "$INTEGRATION" == cocoapods ]]; then
     exit 1
   fi
 fi
-echo "customerio-reactnative linked into $APP_NAME ($mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE)"
+echo "customerio-reactnative linked into $APP_NAME ($mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE, second app target: $SECOND_APP_TARGET)"

@@ -71,10 +71,12 @@ without an error or a warning; the live activity `start`, `update` and `end` cal
   package instead of a pod. The extension code doesn't change.
 - **Live Activity widget**: remove `pod 'CustomerIOLiveActivitiesAttributes'` and
   `pod 'CustomerIOLiveActivitiesTemplates'`. In Xcode, open **File > Add Package Dependencies**, enter
-  `https://github.com/customerio/customerio-ios.git`, choose **Exact Version** with the
-  `cioNativeiOSSdkVersion` from `node_modules/customerio-reactnative/package.json` (for example `5.3.1`),
-  and add **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget target. The
-  version must match the SDK's: both resolve in your workspace as one package.
+  `https://github.com/customerio/customerio-ios.git`, choose **Up to Next Major Version** from the major
+  version of the `cioNativeiOSSdkVersion` in `node_modules/customerio-reactnative/package.json` (for example
+  `5.0.0`), and add **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget target.
+  Both resolve in your workspace as one package: the SDK pins an exact version and your range resolves to
+  it, so SDK updates within the major version don't need this changed (an exact version here would conflict
+  with the next SDK update).
 
 ### A3. Install and build
 
@@ -195,9 +197,10 @@ The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1
 
 React Native's packages reach your app target only, so app extensions add customerio-ios themselves.
 In Xcode, open **File > Add Package Dependencies**, enter
-`https://github.com/customerio/customerio-ios.git`, and choose **Up to Next Major Version** from the version in
-`node_modules/customerio-reactnative/package.json` (`cioNativeiOSSdkVersion`, for example `5.3.1`).
-The SDK pins that exact version, and SwiftPM resolves your range to it.
+`https://github.com/customerio/customerio-ios.git`, and choose **Up to Next Major Version** from the major
+version of `cioNativeiOSSdkVersion` in `node_modules/customerio-reactnative/package.json` (for example
+`5.0.0`). The SDK pins an exact version, and SwiftPM resolves your range to it, including after SDK updates
+within the major version.
 
 - **Notification Service Extension** (rich push): add **MessagingPushAPN** or **MessagingPushFCM** to
   the extension target. This replaces the `customerio-reactnative-richpush` pod.
@@ -224,11 +227,12 @@ npx react-native run-ios
 ```
 
 After you change a module switch in `gradle.properties`, run `npx react-native spm update` before
-building, or build twice. React Native re-syncs from an Xcode build phase when an existing
-`gradle.properties` changes, but Xcode resolves packages before that phase runs: the first build still
-compiles the old modules and reports "its Swift package changed during this build", and the second
-build uses the new ones. React Native 0.88 doesn't notice a `gradle.properties` created after the last
-sync at all, so run `spm update` in that case.
+building; the next build uses the new modules. If you build without it, React Native updates the SDK's
+package during that build, after Xcode has already loaded the old one, so that build stops with "its Swift
+package changed during this build, which still compiled the old one. Build again", and the next build uses
+the new modules. (`spm update` also adds the build phase that makes this check: run it once after
+installing or updating the SDK.) React Native 0.88 doesn't notice a `gradle.properties` created after the
+last sync at all, so run `spm update` in that case.
 
 #### CI
 

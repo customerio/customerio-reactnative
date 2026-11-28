@@ -32,11 +32,15 @@ require_relative '../ios/cocoapods_swift_packages'
 class CocoaPodsSwiftPackagesTest < Minitest::Test
   REPO_ROOT = File.expand_path('..', __dir__)
   Spec = Struct.new(:name)
-  PodTarget = Struct.new(:pod_name, :label, :specs, :product_module_name)
+  PodTarget = Struct.new(:pod_name, :label, :specs, :product_module_name, :static_library) do
+    def build_as_static_library?
+      static_library
+    end
+  end
   InstallationResult = Struct.new(:native_target)
   InstallationResults = Struct.new(:pod_target_installation_results)
   Installer = Struct.new(:pod_targets, :pods_project, :pod_target_subprojects, :target_installation_results,
-                         :aggregate_targets)
+                         :aggregate_targets, :generated_pod_targets)
   XCConfig = Struct.new(:attributes, :saved_to) do
     def save_as(path)
       self.saved_to = path
@@ -85,12 +89,13 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     project.new_target(:framework, name, :ios, '15.1')
   end
 
-  def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [])
-    Installer.new(pod_targets, pods_project, subprojects, results && InstallationResults.new(results), aggregate)
+  def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [], generated: nil)
+    Installer.new(pod_targets, pods_project, subprojects, results && InstallationResults.new(results), aggregate,
+                  generated)
   end
 
-  def pod_target(label, specs = ['customerio-reactnative'], pod_name: 'customerio-reactnative')
-    PodTarget.new(pod_name, label, specs.map { |s| Spec.new(s) }, pod_name.tr('-', '_'))
+  def pod_target(label, specs = ['customerio-reactnative'], pod_name: 'customerio-reactnative', static: true)
+    PodTarget.new(pod_name, label, specs.map { |s| Spec.new(s) }, pod_name.tr('-', '_'), static)
   end
 
   def packages(target)
@@ -157,7 +162,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     registrations['customerio-reactnative'] = MAIN
     pods = project
     target = framework(pods, 'customerio-reactnative')
-    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods))
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', static: false)], pods))
     paths = target.build_configurations.first.build_settings['SWIFT_INCLUDE_PATHS']
     assert_equal ['$(inherited)', CustomerIO::SwiftPackages::SEARCH_PATH], paths
     assert_nil target.build_configurations.first.build_settings['CONFIGURATION_BUILD_DIR']
@@ -195,7 +200,8 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     sub = project('customerio-reactnative')
     static = library(sub, 'customerio-reactnative-library')
     dynamic = framework(sub, 'customerio-reactnative-framework')
-    targets = [pod_target('customerio-reactnative-library'), pod_target('customerio-reactnative-framework')]
+    targets = [pod_target('customerio-reactnative-library'),
+               pod_target('customerio-reactnative-framework', static: false)]
     CustomerIO::SwiftPackages.apply!(installer(targets, pods, subprojects: [sub]))
     [static, dynamic].each { |t| assert_equal %w[DataPipelines MessagingPushAPN], packages(t).values.flatten }
     assert_empty pods.root_object.package_references
@@ -209,7 +215,8 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     with_fcm = framework(pods, 'customerio-reactnative-framework')
     targets = [pod_target('customerio-reactnative-library'),
                pod_target('customerio-reactnative-framework',
-                          %w[customerio-reactnative customerio-reactnative/location customerio-reactnative/fcm])]
+                          %w[customerio-reactnative customerio-reactnative/location customerio-reactnative/fcm],
+                          static: false)]
     CustomerIO::SwiftPackages.apply!(installer(targets, pods))
     assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPushAPN] }, packages(plain))
     assert_equal(
@@ -283,6 +290,10 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
   class FakeInstaller
     attr_reader :pod_targets, :validated
 
+    def aggregate_targets
+      []
+    end
+
     def initialize(pod_targets)
       @pod_targets = pod_targets
     end
@@ -326,14 +337,50 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     assert_equal({ 'apn' => %w[MessagingPushAPN] }, registrations['customerio-reactnative-richpush'][:subspecs])
   end
 
-  def test_the_rich_push_podspec_matches_the_package
-    package = JSON.parse(File.read(File.join(REPO_ROOT, 'package.json')))
-    spec = JSON.parse(File.read(File.join(REPO_ROOT, 'customerio-reactnative-richpush.podspec.json')))
-    assert_equal package['version'], spec['version'], 'run scripts/update-version.sh'
-    assert_equal package['version'], spec['source']['tag']
-    assert spec['static_framework']
-    assert_equal %w[apn fcm], spec['subspecs'].map { |s| s['name'] }
-    spec['subspecs'].each { |s| refute_empty Dir[File.join(REPO_ROOT, s['source_files'])] }
+  def test_a_target_cocoapods_kept_from_the_last_install_is_left_as_is
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    kept = library(pods, 'customerio-reactnative')
+    xcconfig = XCConfig.new({ 'OTHER_SWIFT_FLAGS' =>
+      '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio-reactnative/customerio_reactnative.modulemap"' })
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods, generated: [],
+                                               aggregate: [AggregateTarget.new({ 'Release' => xcconfig })]))
+    assert_empty kept.package_product_dependencies
+    assert_includes xcconfig.attributes['OTHER_SWIFT_FLAGS'], '"${PODS_CONFIGURATION_BUILD_DIR}/customerio_reactnative.modulemap"'
+  end
+
+  def test_two_static_variants_keep_their_own_folders
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    location = library(pods, 'customerio-reactnative-location')
+    live = library(pods, 'customerio-reactnative-live')
+    targets = [pod_target('customerio-reactnative-location', %w[customerio-reactnative customerio-reactnative/location]),
+               pod_target('customerio-reactnative-live', %w[customerio-reactnative customerio-reactnative/liveactivities])]
+    xcconfig = XCConfig.new({ 'OTHER_SWIFT_FLAGS' =>
+      '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio-reactnative-location/customerio_reactnative.modulemap"' })
+    CustomerIO::SwiftPackages.apply!(installer(targets, pods, aggregate: [AggregateTarget.new({ 'Release' => xcconfig })]))
+    [location, live].each do |target|
+      assert_nil target.build_configurations.first.build_settings['CONFIGURATION_BUILD_DIR']
+      assert_includes target.build_configurations.first.build_settings['SWIFT_INCLUDE_PATHS'],
+                      CustomerIO::SwiftPackages::SEARCH_PATH
+    end
+    assert_includes xcconfig.attributes['OTHER_SWIFT_FLAGS'], 'customerio-reactnative-location/customerio_reactnative.modulemap'
+    assert_includes packages(location)[CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL], 'Location'
+  end
+
+  AppTarget = Struct.new(:product_type)
+  AggregateWithUsers = Struct.new(:label, :pod_targets, :user_targets)
+
+  def test_refuses_the_rich_push_pod_in_an_app_without_the_sdk
+    rich_push = pod_target('customerio-reactnative-richpush', pod_name: 'customerio-reactnative-richpush')
+    app = AggregateWithUsers.new('Pods-App', [rich_push], [AppTarget.new('com.apple.product-type.application')])
+    extension = AggregateWithUsers.new('Pods-NotificationService', [rich_push],
+                                       [AppTarget.new('com.apple.product-type.app-extension')])
+    install = installer([rich_push], project, aggregate: [extension])
+    CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install)
+    install.aggregate_targets = [app, extension]
+    error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install) }
+    assert_match(/Pods-App installs customerio-reactnative-richpush/, error.message)
   end
 
   # React Native's SPMManager

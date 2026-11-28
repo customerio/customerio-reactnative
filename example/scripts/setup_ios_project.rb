@@ -12,8 +12,8 @@
 # - each target's xcconfig and the app's GoogleService-Info.plist for the provider;
 # - customerio-ios for the two app extensions, which React Native's packages don't reach:
 #   MessagingPushAPN or MessagingPushFCM for the Notification Service Extension, and the Live
-#   Activity products for the widget. The version comes from package.json cioNativeiOSSdkVersion,
-#   the one pin the wrapper's own Swift package uses too;
+#   Activity products for the widget, Up to Next Major from the major version of package.json
+#   cioNativeiOSSdkVersion, which the wrapper's own Swift package pins exactly;
 # - Firebase Messaging for the FCM app. The APN app gets no Firebase.
 #
 # Running it again replaces those packages rather than adding them twice. Afterwards run
@@ -127,10 +127,12 @@ def setup(provider, fresh:)
   project = Xcodeproj::Project.open(PROJECT_PATH)
   PROVIDER_PACKAGE_URLS.each { |url| remove_package(project, url) }
 
+  # Up to Next Major from the pin's major version, as the README tells customers: the SDK's package pins the
+  # exact version, and an exact version here too would conflict as soon as the SDK's pin moves.
   customerio_ios = add_package(
     project,
     CUSTOMERIO_IOS_URL,
-    { 'kind' => 'exactVersion', 'version' => customerio_ios_version }
+    { 'kind' => 'upToNextMajorVersion', 'minimumVersion' => "#{customerio_ios_version.split('.').first}.0.0" }
   )
   link_product(project, NSE_TARGET, customerio_ios, provider == 'fcm' ? 'MessagingPushFCM' : 'MessagingPushAPN')
   link_product(project, WIDGET_TARGET, customerio_ios, 'LiveActivities_Attributes')

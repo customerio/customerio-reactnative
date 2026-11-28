@@ -12,6 +12,8 @@ on:
       - 'src/specs/**'
       - '*.podspec'
       - 'scripts/add_ios_notification_service_extension.rb'
+      - 'scripts/add_ios_second_app_target.rb'
+      - 'scripts/test_extension_pin_resolution.sh'
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/build-ios-template-host.sh'
@@ -29,6 +31,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The README's extension pin (customerio-ios Up to Next Major from the pin's major version) must keep
+  # resolving with the SDK's exact pin when package.json's cioNativeiOSSdkVersion moves.
+  extension-pin:
+    name: Extension pin resolves with the SDK pin
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Xcode
+        uses: customerio/mobile-ci-tools/github-actions/ios/setup-ios/v1@main
+        with:
+          xcode-version: '27.0'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: scripts/test_extension_pin_resolution.sh
+
   template-host:
     name: RN ${{ matrix.rn }} ${{ matrix.integration }} ${{ matrix.frameworks }} (${{ matrix.mode }})
     # iOS builds run on the xcode-27 image (GitHub-hosted public preview, actions/runner-images#14404).
@@ -78,6 +97,14 @@ jobs:
             integration: cocoapods
             frameworks: none
             mode: modules-on
+          # Two app targets naming different 7.x subspecs, built in one scheme: two static variants of the
+          # pod, which must keep their own build folders.
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: none
+            mode: modules-off
+            second-app-target: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -109,4 +136,5 @@ jobs:
           CIO_HOST_PARENT: ${{ runner.temp }}/ios-host
           CIO_IOS_INTEGRATION: ${{ matrix.integration }}
           CIO_USE_FRAMEWORKS: ${{ matrix.frameworks }}
+          CIO_SECOND_APP_TARGET: ${{ matrix.second-app-target || '0' }}
         run: scripts/build-ios-template-host.sh ${{ matrix.mode }}

@@ -38,7 +38,6 @@ using namespace facebook::react;
     if (bridgeClass) {
       self.bridge = [[bridgeClass alloc] initWithContainerView:self];
       [self assertBridgeAvailable:@"creating ReactNotificationInboxView bridge instance"];
-      [self.bridge setEventEmitter:self];
     }
   }
   return self;

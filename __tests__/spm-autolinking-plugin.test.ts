@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -299,7 +300,7 @@ describe('plugin', () => {
     run(undefined, xcode);
     expect(errors()).toHaveLength(1);
     expect(errors()[0]).toContain('optional modules now: location');
-    expect(errors()[0]).toContain('Build again');
+    expect(errors()[0]).toContain('build again');
 
     run(undefined, xcode);
     expect(errors()).toHaveLength(1); // Unchanged now.
@@ -307,6 +308,57 @@ describe('plugin', () => {
     setProperties('customerio_location_enabled=false\n');
     run(); // `spm update` from a terminal: no Xcode build to fail.
     expect(errors()).toHaveLength(1);
+  });
+
+  it("fails the Xcode build that changes the package and drops Xcode's cached workspace description", () => {
+    const marker = path.join(
+      outputDir,
+      'customerio-reactnative',
+      '.changed-during-build'
+    );
+    const objroot = path.join(
+      appRoot,
+      'DerivedData',
+      'Build',
+      'Intermediates.noindex'
+    );
+    const pifCache = path.join(objroot, 'XCBuildData', 'PIFCache');
+    const xcode = { ACTION: 'build', OBJROOT: objroot };
+
+    const result = run(undefined, xcode) as {
+      scriptPhases: Array<Record<string, unknown>>;
+    };
+    expect(fs.existsSync(marker)).toBe(false); // First sync creates the manifest.
+    const [phase] = result.scriptPhases;
+    expect(phase).toMatchObject({
+      position: 'beforeCompile',
+      alwaysOutOfDate: true,
+    });
+    // The phase reaches the marker through $PROJECT_DIR (React Native's context.appRoot).
+    const runPhase = () => {
+      fs.mkdirSync(pifCache, { recursive: true });
+      return spawnSync('/bin/bash', ['-c', phase.script as string], {
+        env: { PROJECT_DIR: path.join(appRoot, 'ios'), OBJROOT: objroot },
+        encoding: 'utf8',
+      });
+    };
+    expect(runPhase().status).toBe(0);
+
+    setProperties('customerio_geofence_enabled=true\n');
+    run(undefined, xcode);
+    expect(fs.readFileSync(marker, 'utf8')).toContain('location, geofence');
+    const stale = runPhase();
+    expect(stale.status).toBe(1);
+    expect(stale.stdout).toContain('error: customerio-reactnative');
+    expect(fs.existsSync(pifCache)).toBe(false);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(runPhase().status).toBe(0);
+
+    // `spm update` from a terminal, before Xcode loads the workspace: nothing to fail.
+    setProperties('customerio_geofence_enabled=false\n');
+    run();
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(runPhase().status).toBe(0);
   });
 
   it('compiles every Swift file in one target and every Objective-C++ file in another', () => {

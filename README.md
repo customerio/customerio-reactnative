@@ -91,9 +91,10 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    ```
 
 4. Live Activities: add `https://github.com/customerio/customerio-ios.git` to the project in Xcode
-   (**File > Add Package Dependencies**, **Exact Version**: the `cioNativeiOSSdkVersion` in the SDK's
-   `package.json`), and add **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget
-   target.
+   (**File > Add Package Dependencies**, **Up to Next Major Version** from the major version of the
+   `cioNativeiOSSdkVersion` in the SDK's `package.json`, for example `5.0.0`), and add
+   **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget target. The SDK pins an exact
+   version and Swift Package Manager resolves your range to it, so SDK updates don't need this changed.
 
 5. FCM apps that don't have FirebaseMessaging yet can add it through the SDK:
    `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'` adds
@@ -140,12 +141,13 @@ Every native library in the app has to support this mode.
    customerio_live_activities_enabled=true
    ```
 
-   After changing one, run `npx react-native spm update` before building. Without it, the first build
-   still uses the old modules and reports that the package changed; the second build uses the new ones.
+   After changing one, run `npx react-native spm update` before building. Without it, that build stops
+   with "its Swift package changed during this build ... Build again", and the next build uses the new
+   modules.
 
 3. For rich push and Live Activities, add `https://github.com/customerio/customerio-ios.git` to the
-   project in Xcode (**File > Add Package Dependencies**, Up to Next Major Version from the
-   `cioNativeiOSSdkVersion` in the SDK's `package.json`). Add **MessagingPushAPN** or
+   project in Xcode (**File > Add Package Dependencies**, Up to Next Major Version from the major version of
+   the `cioNativeiOSSdkVersion` in the SDK's `package.json`, for example `5.0.0`). Add **MessagingPushAPN** or
    **MessagingPushFCM** to the Notification Service Extension target, and **LiveActivities_Attributes**
    and **LiveActivities_Templates** to the widget target.
 

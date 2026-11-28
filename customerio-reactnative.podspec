@@ -41,11 +41,15 @@ Pod::Spec.new do |s|
     defines << "-DCIO_LIVEACTIVITIES_ENABLED"
   end
 
+  customerio_ios_version = package["cioNativeiOSSdkVersion"].to_s.sub(/\A=\s*/, "")
+
   # Appended to what install_modules_dependencies set. The search path lets the .mm files import
-  # <CustomerIOReactNativeBridge/...>, a separate module only in SwiftPM mode.
+  # <CustomerIOReactNativeBridge/...>, a separate module only in SwiftPM mode. CUSTOMERIO_IOS_VERSION records the pin
+  # in the spec, so CocoaPods' incremental installation regenerates the target (and its package) when it changes.
   xcconfig = (s.attributes_hash["pod_target_xcconfig"] || {}).dup
   xcconfig["HEADER_SEARCH_PATHS"] = [xcconfig["HEADER_SEARCH_PATHS"] || "$(inherited)", "\"${PODS_TARGET_SRCROOT}/ios/bridge/include\""].join(" ")
   xcconfig["OTHER_SWIFT_FLAGS"] = ([xcconfig["OTHER_SWIFT_FLAGS"] || "$(inherited)"] + defines).join(" ")
+  xcconfig["CUSTOMERIO_IOS_VERSION"] = customerio_ios_version
   s.pod_target_xcconfig = xcconfig
 
   # The bridge lives in `core`, which every other subspec depends on: CocoaPods leaves the root spec's own files
@@ -75,7 +79,6 @@ Pod::Spec.new do |s|
     end
   end
 
-  customerio_ios_version = package["cioNativeiOSSdkVersion"].to_s.sub(/\A=\s*/, "")
   CustomerIO::SwiftPackages.register(s,
     version: customerio_ios_version,
     products: products,
@@ -94,19 +97,5 @@ Pod::Spec.new do |s|
       "nopush" => "is no longer needed: both push providers are always linked. Use `pod 'customerio-reactnative'`, or let autolinking add it.",
       "fcm-core" => "is no longer needed: both push providers are always linked, and FirebaseMessaging comes from your app. Use `pod 'customerio-reactnative'`.",
     }
-  )
-
-  # customerio-reactnative-richpush, for a Notification Service Extension:
-  #   pod 'customerio-reactnative-richpush/apn', :path => '../node_modules/customerio-reactnative'  # or /fcm
-  # Its podspec is JSON so that React Native's and Expo's autolinking, which take the first `*.podspec` in a package
-  # folder not named customerio-reactnative, never pick it for the app; CocoaPods still finds it from that `:path`
-  # line. JSON can't run code, so this podspec, which every React Native app installs, registers it. It sets
-  # `static_framework`: a static pod passes its Swift package products on to the extension that links it, while a
-  # dynamic framework built from its one placeholder file would contain none of customerio-ios. scripts/update-version.sh
-  # keeps its version in step with package.json.
-  CustomerIO::SwiftPackages.register("customerio-reactnative-richpush",
-    version: customerio_ios_version,
-    products: [],
-    subspecs: { "apn" => %w[MessagingPushAPN], "fcm" => %w[MessagingPushFCM] }
   )
 end

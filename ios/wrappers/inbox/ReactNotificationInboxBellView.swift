@@ -20,7 +20,7 @@ import UIKit
 /// iOS 16+ because the panel is a sheet with system detents.
 @available(iOS 16.0, *)
 @objc(ReactNotificationInboxBellView)
-final class ReactNotificationInboxBellView: NSObject, CIORNInboxHostViewBridge {
+final class ReactNotificationInboxBellView: NSObject, CIORNInboxBellViewBridge {
     private weak var eventEmitter: AnyObject?
     private weak var containerView: UIView?
     private let hostingController: UIHostingController<NotificationInboxOverlay>

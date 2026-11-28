@@ -7,8 +7,8 @@ module CustomerIO
   # No Customer.io pod is installed. React Native's Swift Package Manager mode doesn't use this file
   # (spm/autolinking-plugin.js generates the package there).
   #
-  # customerio-reactnative.podspec registers its own pod and customerio-reactnative-richpush (whose podspec is JSON).
-  # The main pod also goes through React Native's public `spm_dependency`, so tools that watch it still see it
+  # Each podspec registers its pod here. The main pod also goes through React Native's public `spm_dependency`, so
+  # tools that watch it still see it
   # (Expo's precompiled modules keep it a dynamic framework under `useFrameworks: dynamic`). This module then takes
   # the pods out of React Native's SPMManager and wires the packages in itself at post_install, because React Native's
   # own code:
@@ -100,12 +100,26 @@ module CustomerIO
 
         @applied_to = installer
         refuse_trunk_pods!(installer)
+        # With `incremental_installation`, CocoaPods regenerates only the targets whose inputs changed and keeps the
+        # rest of the projects as written last time. The podspecs put everything that decides the packages (pin,
+        # switches, subspecs) into the spec, so a kept target already has the right packages and build settings.
+        regenerated = installer.respond_to?(:generated_pod_targets) && installer.generated_pod_targets
+        regenerated &&= regenerated.map(&:label)
         flattened = []
         registrations.each do |pod_name, registration|
-          installer.pod_targets.select { |t| t.pod_name == pod_name }.each do |pod_target|
+          pod_targets = installer.pod_targets.select { |t| t.pod_name == pod_name }
+          # Two static variants (app targets naming different subspecs) built into one shared folder would write the
+          # same module map, Swift header and module, so each stays in its own folder.
+          flatten = pod_targets.count(&:build_as_static_library?) == 1
+          pod_targets.each do |pod_target|
             # Per pod target: two app targets naming different subspecs get separate variants of the pod.
             subspecs = pod_target.specs.map { |spec| spec.name.split('/', 2)[1] }.compact.uniq
             announce(pod_name, subspecs, registration[:notes])
+            if regenerated && !regenerated.include?(pod_target.label)
+              flattened << pod_target if flatten && pod_target.build_as_static_library?
+              next
+            end
+
             products = (registration[:products] + subspecs.flat_map { |s| registration[:subspecs].fetch(s, []) }).uniq
             packages = { CUSTOMERIO_IOS_URL => [{ 'kind' => 'exactVersion', 'version' => registration[:version] }, products] }
             if (subspecs & registration[:firebase_subspecs]).any?
@@ -119,7 +133,7 @@ module CustomerIO
                                       'with your Podfile: https://github.com/customerio/customerio-reactnative/issues'
             end
             link_packages(native_target, packages)
-            if native_target.product_type == STATIC_LIBRARY
+            if flatten && native_target.product_type == STATIC_LIBRARY
               native_target.build_configurations.each do |config|
                 config.build_settings['CONFIGURATION_BUILD_DIR'] = '${PODS_CONFIGURATION_BUILD_DIR}'
               end
@@ -144,9 +158,25 @@ module CustomerIO
           Remove the Podfile lines that add them, then run `pod install` again:
           - the app target needs nothing more for customerio-ios: customerio-reactnative links it. If your app got FirebaseMessaging through CioFirebaseWrapper, use `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'` (FirebaseMessaging from firebase-ios-sdk's Swift package) or add FirebaseMessaging yourself;
           - a Notification Service Extension uses `pod 'customerio-reactnative-richpush/apn'` (or `/fcm`) with `:path => '../node_modules/customerio-reactnative'`;
-          - a Live Activity widget adds the Swift package #{CUSTOMERIO_IOS_URL} in Xcode with the LiveActivities_Attributes and LiveActivities_Templates products, at the version in node_modules/customerio-reactnative/package.json (cioNativeiOSSdkVersion).
+          - a Live Activity widget adds the Swift package #{CUSTOMERIO_IOS_URL} in Xcode with the LiveActivities_Attributes and LiveActivities_Templates products, Up to Next Major Version from the major version of cioNativeiOSSdkVersion in node_modules/customerio-reactnative/package.json (for example 5.0.0).
           Migration guide: https://github.com/customerio/customerio-reactnative/blob/main/docs/migrate-7-to-8.md
         MSG
+      end
+
+      # React Native's and Expo's autolinking take `<package folder name>.podspec`, else the first `*.podspec` in the
+      # folder, which is this package's rich push podspec. So a package folder with another name (a `file:` link or a
+      # workspace package) puts the rich push pod into the app instead of the SDK.
+      def refuse_rich_push_in_app!(installer)
+        installer.aggregate_targets.each do |aggregate_target|
+          names = aggregate_target.pod_targets.map(&:pod_name)
+          next unless names.include?('customerio-reactnative-richpush') && !names.include?('customerio-reactnative')
+          next unless aggregate_target.user_targets.any? { |t| t.product_type == 'com.apple.product-type.application' }
+
+          raise Pod::Informative, <<~MSG
+            #{aggregate_target.label} installs customerio-reactnative-richpush, the Notification Service Extension pod, instead of customerio-reactnative.
+            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does), then run `pod install` again.
+          MSG
+        end
       end
 
       private
@@ -275,6 +305,7 @@ module CustomerIO
       # map), with a message that says nothing about what replaces them.
       def validate_targets
         CustomerIO::SwiftPackages.refuse_trunk_pods!(self)
+        CustomerIO::SwiftPackages.refuse_rich_push_in_app!(self)
         super
       end
 

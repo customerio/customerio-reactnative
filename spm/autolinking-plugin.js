@@ -41,6 +41,7 @@ const CUSTOMERIO_IOS_URL = 'https://github.com/customerio/customerio-ios.git';
 const CUSTOMERIO_IOS_PACKAGE = 'customerio-ios';
 
 // React Native 0.88 and later require iOS 15.1.
+const CHANGED_MARKER = '.changed-during-build';
 const IOS_DEPLOYMENT_TARGET = '15.1';
 
 const MODULE_SWITCHES = {
@@ -396,16 +397,21 @@ function customerioReactNativeSpmPlugin(
   log(
     `[${PACKAGE_NAME}] customerio-ios ${nativeVersion}; optional modules: ${modules} (from ${switches.file})`
   );
-  // Xcode resolves packages before the build phase that runs this sync, so the build that changes
-  // the manifest still compiles the old one; the next build uses the new one. Say so as an `error:`
-  // line, which Xcode lists with the build's issues (Xcode 27.2 still finishes the build), rather
-  // than let an app built with the old modules pass for the new ones. `spm add` and `spm update`
-  // run outside Xcode, where ACTION is unset, and are followed by a fresh resolve.
+  // React Native runs this sync from the scheme's pre-action, after Xcode loaded the package graph,
+  // so the build that changes the manifest compiles the old package, and Xcode caches that build's
+  // workspace description (DerivedData's PIFCache) and keeps building the old package from it, even
+  // after `spm update`. A pre-action can't fail the build, so leave a marker for the build phase
+  // below, which fails this build and drops that cache.
+  const marker = path.join(packageDir, CHANGED_MARKER);
   if (written === 'changed' && env.ACTION != null && env.ACTION !== '') {
+    fs.writeFileSync(
+      marker,
+      `optional modules now: ${modules}; customerio-ios ${nativeVersion}\n`
+    );
     log(
       `error: ${PACKAGE_NAME}: its Swift package changed during this build (optional modules now: ` +
-        `${modules}; customerio-ios ${nativeVersion}). Xcode resolved packages before the change, so ` +
-        'this build used the old package. Build again, or run `npx react-native spm update` first.'
+        `${modules}; customerio-ios ${nativeVersion}). This build still uses the old package and will ` +
+        'fail; build again.'
     );
   }
 
@@ -420,7 +426,36 @@ function customerioReactNativeSpmPlugin(
       path.join(realPackageRoot, 'package.json'),
       path.join(realPackageRoot, 'ios'),
     ],
+    // `spm add` and `spm update` add this to the app target.
+    scriptPhases: [
+      {
+        id: `${PACKAGE_NAME}/package-changed`,
+        name: '[Customer.io] Fail the build that changed the Swift package',
+        position: 'beforeCompile',
+        alwaysOutOfDate: true,
+        // context.appRoot is the Xcode project's folder, the phase's $PROJECT_DIR.
+        script: packageChangedScript(path.relative(context.appRoot, marker)),
+      },
+    ],
   };
+}
+
+/**
+ * The script of the build phase that fails the build whose sync changed the package (the marker):
+ * that build compiled the old package, and Xcode would keep reusing its cached workspace description
+ * of it, which this removes so the next build reads the package graph again. A change made outside
+ * Xcode (`spm update`) needs neither: Xcode reads it when the next build starts.
+ */
+function packageChangedScript(markerFromProjectDir) {
+  return [
+    `marker="$PROJECT_DIR/${markerFromProjectDir}"`,
+    '[ -f "$marker" ] || exit 0',
+    '/bin/rm -f "$marker"',
+    '/bin/rm -rf "$OBJROOT/XCBuildData/PIFCache"',
+    `echo "error: ${PACKAGE_NAME}: its Swift package changed during this build, which still compiled the old one. Build again: the next build uses the new package."`,
+    'exit 1',
+    '',
+  ].join('\n');
 }
 
 module.exports = customerioReactNativeSpmPlugin;

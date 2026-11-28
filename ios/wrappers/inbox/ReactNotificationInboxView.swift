@@ -35,10 +35,6 @@ final class ReactNotificationInboxView: NSObject, CIORNInboxHostViewBridge {
         ])
     }
 
-    // Accepts the emitter for API symmetry with the other inbox views; this view emits no events.
-    @objc
-    func setEventEmitter(_ eventEmitter: NSObject?) {}
-
     /// Adds the hosting controller to the view-controller hierarchy once the view is in a window, so the
     /// hosted SwiftUI gets a correct trait/safe-area chain and lifecycle callbacks instead of being
     /// driven by an orphaned controller.

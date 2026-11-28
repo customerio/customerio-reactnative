@@ -17,9 +17,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// Creates the bridge and adds its content to `containerView`, the component view.
 - (instancetype)initWithContainerView:(UIView *)containerView;
 
-/// The component view that receives events; held weakly by the bridge.
-- (void)setEventEmitter:(nullable NSObject *)eventEmitter;
-
 /// Called from the component view's `layoutSubviews` with its bounds as a `CGRect` value.
 - (void)updateLayout:(NSValue *)boundsValue;
 
@@ -30,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// `ReactInlineMessageView` behind `InlineMessageNative`.
 @protocol CIORNInlineMessageViewBridge <CIORNHostedViewBridge>
+
+/// The component view that receives events; held weakly by the bridge.
+- (void)setEventEmitter:(nullable NSObject *)eventEmitter;
 
 - (void)setElementId:(NSString *)elementId;
 
@@ -46,6 +46,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)attachToParentViewController;
 
 - (void)detachFromParentViewController;
+
+@end
+
+/// `ReactNotificationInboxBellView`, the inbox view that sends events (taps).
+@protocol CIORNInboxBellViewBridge <CIORNInboxHostViewBridge>
+
+/// The component view that receives events; held weakly by the bridge.
+- (void)setEventEmitter:(nullable NSObject *)eventEmitter;
 
 @end
 

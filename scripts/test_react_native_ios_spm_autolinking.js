@@ -87,9 +87,14 @@ const config = JSON.parse(
 );
 const podspecPath =
   config.dependencies[packageName]?.platforms?.ios?.podspecPath;
+// React Native picks `<folder name>.podspec`, else the first podspec in the folder. Installed from npm the
+// folder is node_modules/customerio-reactnative; a checkout under another name (a worktree) gets the rich
+// push podspec, which SwiftPM mode accepts (it names the package from swiftpmConfig).
+const packageFolder = podspecPath && path.basename(path.dirname(podspecPath));
 check(
   podspecPath != null &&
-    path.basename(podspecPath) === `${packageName}.podspec`,
+    (path.basename(podspecPath) === `${packageName}.podspec` ||
+      packageFolder !== packageName),
   `React Native's CLI config does not report ${packageName} for iOS (podspecPath: ${podspecPath})`
 );
 
@@ -161,7 +166,7 @@ const [archive] = JSON.parse(
 const packaged = new Set(archive.files.map((file) => file.path));
 for (const required of [
   `${packageName}.podspec`,
-  `${packageName}-richpush.podspec.json`,
+  `${packageName}-richpush.podspec`,
   'ios/cocoapods_swift_packages.rb',
   'ios/cocoapods_deployment_target.rb',
   'ios/richpush/CustomerIOReactNativeRichPush.m',
