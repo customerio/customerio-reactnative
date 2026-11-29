@@ -210,7 +210,7 @@ describe('plugin', () => {
     ]);
   });
 
-  it('pins customerio-ios to package.json and links both push providers', () => {
+  it('pins customerio-ios to package.json and links the base products and MessagingPush without a push provider', () => {
     run();
     const version = plugin.readNativeVersion(repoRoot);
     const text = manifest();
@@ -221,13 +221,18 @@ describe('plugin', () => {
       'DataPipelines',
       'MessagingInApp',
       'MessagingInbox',
-      'MessagingPushAPN',
-      'MessagingPushFCM',
-      'CioFirebaseWrapper',
+      'MessagingPush',
     ]) {
       expect(text).toContain(
         `.product(name: "${product}", package: "customerio-ios")`
       );
+    }
+    for (const product of [
+      'MessagingPushAPN',
+      'MessagingPushFCM',
+      'CioFirebaseWrapper',
+    ]) {
+      expect(text).not.toContain(`.product(name: "${product}"`);
     }
     expect(text).toContain(
       '.package(name: "ReactNative", path: "../../../xcframeworks")'
@@ -276,6 +281,33 @@ describe('plugin', () => {
       expect(text).toContain(`.define("${define}")`);
     }
     expect(logs.join('\n')).toContain('location, geofence, live activities');
+  });
+
+  it('links the push provider customerio_push_provider names', () => {
+    const products = () =>
+      [
+        'MessagingPush',
+        'MessagingPushAPN',
+        'MessagingPushFCM',
+        'CioFirebaseWrapper',
+      ].filter((product) =>
+        manifest().includes(
+          `.product(name: "${product}", package: "customerio-ios")`
+        )
+      );
+    setProperties('customerio_push_provider=apn\n');
+    run();
+    expect(products()).toEqual(['MessagingPushAPN']);
+    setProperties('customerio_push_provider = FCM \n');
+    run();
+    expect(products()).toEqual(['MessagingPushFCM', 'CioFirebaseWrapper']);
+    expect(manifest()).not.toContain('firebase-ios-sdk'); // FCM apps add Firebase themselves.
+    for (const value of ['fcm-core', 'constructor']) {
+      setProperties(`customerio_push_provider=${value}\n`);
+      expect(() => run()).toThrow(
+        new RegExp(`customerio_push_provider=${value} .* isn't a push provider`)
+      );
+    }
   });
 
   it('rewrites the manifest only when a switch changes', () => {
@@ -346,7 +378,7 @@ describe('plugin', () => {
 
     setProperties('customerio_geofence_enabled=true\n');
     run(undefined, xcode);
-    expect(fs.readFileSync(marker, 'utf8')).toContain('location, geofence');
+    expect(fs.existsSync(marker)).toBe(true);
     const stale = runPhase();
     expect(stale.status).toBe(1);
     expect(stale.stdout).toContain('error: customerio-reactnative');
@@ -359,6 +391,85 @@ describe('plugin', () => {
     run();
     expect(fs.existsSync(marker)).toBe(false);
     expect(runPhase().status).toBe(0);
+  });
+
+  it('fails the build whose sync changed the package, not another build running alongside it', () => {
+    const result = run() as { scriptPhases: Array<{ script: string }> };
+    const marker = path.join(
+      outputDir,
+      'customerio-reactnative',
+      '.changed-during-build'
+    );
+    const runPhase = (objroot: string) =>
+      spawnSync('/bin/bash', ['-c', result.scriptPhases[0]!.script], {
+        env: { PROJECT_DIR: path.join(appRoot, 'ios'), OBJROOT: objroot },
+        encoding: 'utf8',
+      }).status;
+    const first = path.join(appRoot, 'DerivedData-1');
+    const second = path.join(appRoot, 'DerivedData-2');
+    fs.mkdirSync(first);
+    fs.mkdirSync(second);
+
+    setProperties('customerio_push_provider=fcm\n');
+    run(undefined, { ACTION: 'build', OBJROOT: first });
+    expect(runPhase(second)).toBe(0);
+    expect(fs.existsSync(marker)).toBe(true);
+    // The same folder spelled through a symlink (/tmp and /private/tmp on macOS) is the same build.
+    const firstLink = path.join(appRoot, 'DerivedData-1-link');
+    fs.symlinkSync(first, firstLink);
+    expect(runPhase(firstLink)).toBe(1);
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('fails builds while a switch is invalid, instead of building the last good package', () => {
+    const result = run() as { scriptPhases: Array<{ script: string }> };
+    const runPhase = () =>
+      spawnSync('/bin/bash', ['-c', result.scriptPhases[0]!.script], {
+        env: { PROJECT_DIR: path.join(appRoot, 'ios'), OBJROOT: appRoot },
+        encoding: 'utf8',
+      });
+
+    setProperties('customerio_push_provider=apns\n');
+    expect(() => run(undefined, { ACTION: 'build' })).toThrow(
+      /isn't a push provider/
+    );
+    const failed = runPhase();
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toMatch(
+      /^error: customerio-reactnative: customerio_push_provider=apns .* isn't a push provider/
+    );
+    expect(runPhase().status).toBe(1); // Until a sync reads the switches again.
+
+    setProperties('customerio_push_provider=apn\n');
+    run();
+    expect(runPhase().status).toBe(0);
+  });
+
+  it('lets `spm update` clear the cache a stopped build left, so the next build needs no second try', () => {
+    const marker = path.join(
+      outputDir,
+      'customerio-reactnative',
+      '.changed-during-build'
+    );
+    const objroot = path.join(appRoot, 'DerivedData', 'Intermediates.noindex');
+    const pifCache = path.join(objroot, 'XCBuildData', 'PIFCache');
+    run();
+
+    // A build changes the package, then stops before the build phase runs.
+    setProperties('customerio_location_enabled=true\n');
+    run(undefined, { ACTION: 'build', OBJROOT: objroot });
+    fs.mkdirSync(pifCache, { recursive: true });
+    expect(fs.existsSync(marker)).toBe(true);
+
+    run(); // `spm update`
+    expect(fs.existsSync(pifCache)).toBe(false);
+    expect(fs.existsSync(marker)).toBe(false);
+
+    // Without a recorded cache folder, the marker stays for the build phase.
+    setProperties('customerio_location_enabled=false\n');
+    run(undefined, { ACTION: 'build' });
+    run();
+    expect(fs.existsSync(marker)).toBe(true);
   });
 
   it('compiles every Swift file in one target and every Objective-C++ file in another', () => {

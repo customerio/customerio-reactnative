@@ -14,7 +14,7 @@ All `CustomerIO.*` calls are located in [`src/App.tsx`](src/App.tsx) for easy re
 
 Key files involved in the native iOS setup:
 
-- [`android/gradle.properties`](android/gradle.properties): Customer.io's optional modules (location, geofence, live activities), read by both platforms
+- [`android/gradle.properties`](android/gradle.properties): Customer.io's iOS push provider and optional modules (location, geofence, live activities), which the app's Swift Package Manager setup reads; Android reads the location and geofence keys too
 - [`scripts/setup_ios_project.rb`](scripts/setup_ios_project.rb): adds customerio-ios to the Notification Service Extension and Live Activity widget, and Firebase to the FCM app
 - [`ios/SampleApp/AppDelegate.swift`](ios/SampleApp/AppDelegate.swift): Push initialization and Universal Links
 - [`ios/NotificationServiceExtension/NotificationService.swift`](ios/NotificationServiceExtension/NotificationService.swift): Rich push implementation
@@ -85,13 +85,13 @@ On iOS with the FCM setup, the `SampleApp` scheme registers the FCM token and th
 To switch the app configurations between APN and FCM:
 
 1. Close Xcode.
-2. Navigate to the iOS directory:
+2. Navigate to the example folder:
 
    ```bash
-   cd customerio-reactnative/example/ios
+   cd customerio-reactnative/example
    ```
 
-3. From the `example` folder, run one of the following:
+3. Run one of the following:
    - For **APNs**:
      ```bash
      bundle exec ruby scripts/setup_ios_project.rb apn --fresh && npm run spm:ios
@@ -157,8 +157,9 @@ The iOS app builds with React Native's Swift Package Manager mode and supports b
   tracked project and:
   - links each target's `.xcconfig` for the provider, which sets app ids and preprocessor flags like
     `USE_APN` or `USE_FCM`;
+  - sets `customerio_push_provider` in `android/gradle.properties`, which picks the SDK's push product;
   - adds customerio-ios to the Notification Service Extension (MessagingPushAPN or MessagingPushFCM)
-    and the Live Activity widget, at the version in the SDK's `package.json`;
+    and the Live Activity widget, Up to Next Major from the major version in the SDK's `package.json`;
   - adds Firebase Messaging to the FCM app.
 - `npm run spm:ios` then scaffolds `Package.swift` files for libraries that ship none and generates
   React Native's Swift packages, including the SDK's (see the SDK's `spm/autolinking-plugin.js`).
@@ -169,7 +170,7 @@ The iOS app builds with React Native's Swift Package Manager mode and supports b
 
 ```bash
 cd customerio-reactnative/example
-bundle exec ruby scripts/setup_ios_project.rb (apn|fcm) --fresh
+bundle exec ruby scripts/setup_ios_project.rb apn --fresh # or fcm
 npm run spm:ios
 ```
 

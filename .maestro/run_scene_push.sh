@@ -375,8 +375,9 @@ plist="ios/$APP_NAME/Info.plist"
 enter_phase swift-packages
 bundle install
 bundle exec ruby "$FIXTURE_DIR/configure.rb" "ios/$APP_NAME.xcodeproj" "$APP_NAME"
-# The SceneDelegate fixture uses NativeLiveActivities, which the wrapper compiles only with this switch.
-printf '\ncustomerio_live_activities_enabled=true\n' >> android/gradle.properties
+# The SceneDelegate fixture uses NativeLiveActivities, which the wrapper compiles only with this switch,
+# and the AppDelegate fixture initializes APN push, which the wrapper links only for this provider.
+printf '\ncustomerio_live_activities_enabled=true\ncustomerio_push_provider=apn\n' >> android/gradle.properties
 # React Native's Swift Package Manager mode, as a customer converts a template app. --deintegrate strips
 # the template's CocoaPods setup, which is why this runs under the template's bundle.
 bundle exec node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --yes

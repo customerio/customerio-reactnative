@@ -144,6 +144,26 @@ check(
   `the generated package does not pin customerio-ios ${nativeVersion}`
 );
 const switches = plugin.readModuleSwitches(appRoot);
+const pushProducts = {
+  apn: ['MessagingPushAPN'],
+  fcm: ['MessagingPushFCM', 'CioFirebaseWrapper'],
+};
+for (const product of [
+  'MessagingPush',
+  'MessagingPushAPN',
+  'MessagingPushFCM',
+  'CioFirebaseWrapper',
+]) {
+  const expected = (
+    pushProducts[switches.pushProvider] ?? ['MessagingPush']
+  ).includes(product);
+  check(
+    manifest.includes(
+      `.product(name: "${product}", package: "customerio-ios")`
+    ) === expected,
+    `${product} should be ${expected ? 'linked' : 'left out'} for customerio_push_provider=${switches.pushProvider ?? '(unset)'}`
+  );
+}
 for (const [enabled, define] of [
   [switches.location, 'CIO_LOCATION_ENABLED'],
   [switches.geofence, 'CIO_GEOFENCE_ENABLED'],
@@ -185,6 +205,6 @@ if (failures.length > 0) {
 }
 console.log(
   `${packageName} is autolinked through React Native's SwiftPM mode in ${path.relative(repositoryRoot, appRoot) || '.'} ` +
-    `(customerio-ios ${nativeVersion}; location ${switches.location}, geofence ${switches.geofence}, ` +
+    `(customerio-ios ${nativeVersion}; push ${switches.pushProvider ?? 'none'}; location ${switches.location}, geofence ${switches.geofence}, ` +
     `live activities ${switches.liveActivities}).`
 );

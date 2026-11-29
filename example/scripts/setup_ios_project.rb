@@ -9,7 +9,8 @@
 # ios/SampleApp.xcodeproj, is gitignored: this script copies the tracked one there (when it is
 # missing, or always with --fresh) and adds what differs per push provider:
 #
-# - each target's xcconfig and the app's GoogleService-Info.plist for the provider;
+# - each target's xcconfig and the app's GoogleService-Info.plist for the provider, and the provider in
+#   android/gradle.properties (customerio_push_provider), which the wrapper's SwiftPM plugin links;
 # - customerio-ios for the two app extensions, which React Native's packages don't reach:
 #   MessagingPushAPN or MessagingPushFCM for the Notification Service Extension, and the Live
 #   Activity products for the widget, Up to Next Major from the major version of package.json
@@ -114,6 +115,15 @@ def link_provider_files(provider)
   end
 end
 
+# The wrapper's SwiftPM plugin links the push provider android/gradle.properties names.
+def set_push_provider(provider)
+  file = File.join(EXAMPLE_DIR, 'android', 'gradle.properties')
+  text = File.read(file)
+  line = "customerio_push_provider=#{provider}"
+  updated = text.match?(/^customerio_push_provider=.*$/) ? text.sub(/^customerio_push_provider=.*$/, line) : "#{text.chomp}\n#{line}\n"
+  File.write(file, updated) unless updated == text
+end
+
 def setup(provider, fresh:)
   package_json = JSON.parse(File.read(File.join(EXAMPLE_DIR, '..', 'package.json')))
   customerio_ios_version = package_json.fetch('cioNativeiOSSdkVersion').sub(/\A=\s*/, '')
@@ -123,12 +133,14 @@ def setup(provider, fresh:)
     FileUtils.cp_r(TRACKED_PROJECT_PATH, PROJECT_PATH)
   end
   link_provider_files(provider)
+  set_push_provider(provider)
 
   project = Xcodeproj::Project.open(PROJECT_PATH)
   PROVIDER_PACKAGE_URLS.each { |url| remove_package(project, url) }
 
   # Up to Next Major from the pin's major version, as the README tells customers: the SDK's package pins the
-  # exact version, and an exact version here too would conflict as soon as the SDK's pin moves.
+  # exact version, and an exact version here too would conflict as soon as the SDK's pin moves
+  # (scripts/test_extension_pin_resolution.sh checks the project this writes).
   customerio_ios = add_package(
     project,
     CUSTOMERIO_IOS_URL,

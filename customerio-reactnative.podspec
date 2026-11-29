@@ -22,11 +22,11 @@ Pod::Spec.new do |s|
 
   install_modules_dependencies(s)
 
-  # Optional modules: Podfile globals (`$customerio_location_enabled = true` before the targets) or the
-  # android/gradle.properties next to the app's package.json. The 7.x subspecs below turn their module on as well.
-  app_root = CustomerIO::SwiftPackages.app_root(Pod::Config.instance.installation_root.to_s)
-  switches = CustomerIO::SwiftPackages.module_switches(__dir__, app_root)
-  products = %w[DataPipelines MessagingInApp MessagingInbox MessagingPushAPN MessagingPushFCM CioFirebaseWrapper]
+  # Optional modules and push provider: the 7.x subspecs below, or Podfile globals (`$customerio_location_enabled =
+  # true` before the targets), as in 7.x. android/gradle.properties is React Native's SwiftPM mode's, not read here.
+  switches = CustomerIO::SwiftPackages.module_switches
+  push_provider = switches["pushProvider"]
+  products = %w[DataPipelines MessagingInApp MessagingInbox] + CustomerIO::SwiftPackages::PUSH_PRODUCTS.fetch(push_provider, [])
   defines = []
   if switches["location"]
     products << "Location"
@@ -42,14 +42,19 @@ Pod::Spec.new do |s|
   end
 
   customerio_ios_version = package["cioNativeiOSSdkVersion"].to_s.sub(/\A=\s*/, "")
+  # As 7.x's `fcm` through CioFirebaseWrapper: FirebaseMessaging as a pod, so it shares one Firebase with the app's
+  # other Firebase pods. CioFirebaseWrapper (from customerio-ios's package) finds it at runtime.
+  firebase_messaging = ["FirebaseMessaging", ">= 8.7.0", "< 14.0.0"]
 
   # Appended to what install_modules_dependencies set. The search path lets the .mm files import
-  # <CustomerIOReactNativeBridge/...>, a separate module only in SwiftPM mode. CUSTOMERIO_IOS_VERSION records the pin
-  # in the spec, so CocoaPods' incremental installation regenerates the target (and its package) when it changes.
+  # <CustomerIOReactNativeBridge/...>, a separate module only in SwiftPM mode. CUSTOMERIO_IOS_VERSION and
+  # CUSTOMERIO_IOS_PRODUCTS record the pin and the switches' products in the spec, so CocoaPods' incremental
+  # installation regenerates the target (and its package) when either changes.
   xcconfig = (s.attributes_hash["pod_target_xcconfig"] || {}).dup
   xcconfig["HEADER_SEARCH_PATHS"] = [xcconfig["HEADER_SEARCH_PATHS"] || "$(inherited)", "\"${PODS_TARGET_SRCROOT}/ios/bridge/include\""].join(" ")
   xcconfig["OTHER_SWIFT_FLAGS"] = ([xcconfig["OTHER_SWIFT_FLAGS"] || "$(inherited)"] + defines).join(" ")
   xcconfig["CUSTOMERIO_IOS_VERSION"] = customerio_ios_version
+  xcconfig["CUSTOMERIO_IOS_PRODUCTS"] = products.join(" ")
   s.pod_target_xcconfig = xcconfig
 
   # The bridge lives in `core`, which every other subspec depends on: CocoaPods leaves the root spec's own files
@@ -62,8 +67,10 @@ Pod::Spec.new do |s|
     ss.source_files = "ios/wrappers/**/*.{h,m,mm,swift}", "ios/bridge/**/*.{h,m}"
     # Only the view-bridge protocols are public: Swift sees them through the pod's own module.
     ss.public_header_files = "ios/bridge/include/**/*.h"
+    ss.dependency(*firebase_messaging) if push_provider == "fcm"
   end
-  # 7.x subspecs, kept so 7.x Podfiles install unchanged.
+  # The 7.x subspecs, which pick the push provider and optional modules as in 7.x. Their customerio-ios products
+  # are added at pod install (ios/cocoapods_swift_packages.rb), by the subspecs each pod target uses.
   {
     "location" => "-DCIO_LOCATION_ENABLED",
     "geofence" => "-DCIO_GEOFENCE_ENABLED -DCIO_LOCATION_ENABLED",
@@ -75,6 +82,7 @@ Pod::Spec.new do |s|
   }.each do |name, subspec_defines|
     s.subspec name do |ss|
       ss.dependency "customerio-reactnative/core"
+      ss.dependency(*firebase_messaging) if name == "fcm"
       ss.pod_target_xcconfig = { "OTHER_SWIFT_FLAGS" => "$(inherited) #{subspec_defines}" } if subspec_defines
     end
   end
@@ -82,20 +90,13 @@ Pod::Spec.new do |s|
   CustomerIO::SwiftPackages.register(s,
     version: customerio_ios_version,
     products: products,
-    subspecs: {
+    subspecs: CustomerIO::SwiftPackages::PUSH_PRODUCTS.merge(
       "location" => %w[Location],
       "geofence" => %w[Location LocationGeofence],
-      "liveactivities" => %w[LiveActivities LiveActivities_Attributes LiveActivities_Templates],
-    },
-    # 7.x's `fcm` brought FirebaseMessaging; the others need no Firebase (fcm-core uses the app's own).
-    firebase_subspecs: %w[fcm],
-    notes: {
-      "location" => "still works but is deprecated: set `$customerio_location_enabled = true` at the top of your Podfile instead.",
-      "geofence" => "still works but is deprecated: set `$customerio_geofence_enabled = true` at the top of your Podfile instead.",
-      "liveactivities" => "still works but is deprecated: set `$customerio_live_activities_enabled = true` at the top of your Podfile instead.",
-      "apn" => "is no longer needed: both push providers are always linked. Use `pod 'customerio-reactnative'`, or let autolinking add it.",
-      "nopush" => "is no longer needed: both push providers are always linked. Use `pod 'customerio-reactnative'`, or let autolinking add it.",
-      "fcm-core" => "is no longer needed: both push providers are always linked, and FirebaseMessaging comes from your app. Use `pod 'customerio-reactnative'`.",
-    }
+      "liveactivities" => %w[LiveActivities LiveActivities_Attributes LiveActivities_Templates]
+    ),
+    push_provider: push_provider,
+    # As 7.x's `nopush`: the push module without a provider, which the bridge imports.
+    no_push_products: %w[MessagingPush]
   )
 end

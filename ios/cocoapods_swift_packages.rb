@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'json'
-
 module CustomerIO
   # Adds customerio-ios to this package's pods as a Swift package, for apps that build their pods with CocoaPods.
   # No Customer.io pod is installed. React Native's Swift Package Manager mode doesn't use this file
@@ -22,55 +20,57 @@ module CustomerIO
   # path.
   module SwiftPackages
     CUSTOMERIO_IOS_URL = 'https://github.com/customerio/customerio-ios.git'
-    FIREBASE_URL = 'https://github.com/firebase/firebase-ios-sdk'
-    # The range 7.x's `fcm` subspec allowed through CioFirebaseWrapper (>= 8.7.0, < 14.0.0).
-    FIREBASE_REQUIREMENT = { 'kind' => 'versionRange', 'minimumVersion' => '8.7.0', 'maximumVersion' => '14.0.0' }.freeze
-    MANAGED_URLS = [CUSTOMERIO_IOS_URL, FIREBASE_URL].freeze
     SEARCH_PATH = '${SYMROOT}/${CONFIGURATION}${EFFECTIVE_PLATFORM_NAME}/'
     STATIC_LIBRARY = 'com.apple.product-type.library.static'
     SWITCHES = {
       'location' => '$customerio_location_enabled',
       'geofence' => '$customerio_geofence_enabled',
       'liveActivities' => '$customerio_live_activities_enabled',
+      'pushProvider' => '$customerio_push_provider',
+    }.freeze
+    # Push provider (7.x subspec name) => customerio-ios products. `fcm` also brings the FirebaseMessaging pod (in
+    # the podspec); `fcm-core` uses the app's own.
+    PUSH_PRODUCTS = {
+      'apn' => %w[MessagingPushAPN],
+      'fcm' => %w[MessagingPushFCM CioFirebaseWrapper],
+      'fcm-core' => %w[MessagingPushFCM CioFirebaseWrapper],
     }.freeze
     # Pods customerio-ios published to CocoaPods trunk up to 5.3.1.
     TRUNK_POD = /\A(CustomerIO[A-Za-z]*|CioFirebaseWrapper)\z/
 
     @registrations = {}
-    @announced = {}
 
     class << self
       attr_reader :registrations
 
-      # The app root for android/gradle.properties: React Native's `use_react_native!(:app_path)`, which it exports as
-      # APP_PATH for podspecs (relative to the Podfile's folder or absolute); else the Podfile's parent folder.
-      def app_root(installation_root)
-        File.expand_path(ENV['APP_PATH'] || '..', installation_root)
-      end
-
-      # The optional module switches. Podfile globals win when any is set (the Expo plugin writes them);
-      # otherwise the app's android/gradle.properties, read by the SwiftPM plugin's own code. Geofence implies location.
-      def module_switches(package_root, app_root)
-        globals = SWITCHES.transform_values { |name| global(name) }
-        switches =
-          if globals.values.any? { |value| !value.nil? }
-            globals.transform_values { |value| %w[true y 1].include?(value.to_s.strip.downcase) }
-          else
-            read_gradle_switches(package_root, app_root)
-          end
+      # The optional module switches and push provider from Podfile globals (the Expo plugin writes them); a 7.x
+      # subspec adds to these. Never from android/gradle.properties, which only React Native's SwiftPM mode reads: 7.x
+      # apps set its location and geofence keys for Android alone. Geofence implies location.
+      def module_switches
+        switches = SWITCHES.to_h do |key, name|
+          value = global(name).to_s.strip.downcase
+          key == 'pushProvider' ? [key, (value unless value.empty?)] : [key, %w[true y 1].include?(value)]
+        end
+        if switches['pushProvider'] && !PUSH_PRODUCTS.key?(switches['pushProvider'])
+          raise Pod::Informative, "customerio-reactnative: `$customerio_push_provider = #{switches['pushProvider'].inspect}` " \
+                                  "isn't a push provider. Use 'apn', 'fcm' (adds FirebaseMessaging) or 'fcm-core' (your " \
+                                  "app's own FirebaseMessaging), or leave it unset for no push provider."
+        end
         switches['location'] ||= switches['geofence']
         switches
       end
 
-      # Called from a podspec, with its spec or (for a pod whose podspec is JSON) its name.
+      # Called from a podspec, with its spec or its name (a pod that doesn't go through React Native's
+      # `spm_dependency`).
       # - products: customerio-ios products the pod always links
       # - subspecs: subspec name => customerio-ios products it adds
-      # - firebase_subspecs: subspecs that add firebase-ios-sdk's FirebaseMessaging
-      # - notes: subspec name => the line printed when an app uses it
-      def register(spec_or_name, version:, products:, subspecs: {}, firebase_subspecs: [], notes: {})
+      # - push_provider: the provider the switches chose (a key of PUSH_PRODUCTS), checked against the subspecs'
+      # - no_push_products: products a pod target gets when neither the switches nor its subspecs choose a provider
+      def register(spec_or_name, version:, products:, subspecs: {}, push_provider: nil, no_push_products: [])
         name = spec_or_name.is_a?(String) ? spec_or_name : spec_or_name.name
         @registrations[name] = {
-          version: version, products: products, subspecs: subspecs, firebase_subspecs: firebase_subspecs, notes: notes,
+          version: version, products: products, subspecs: subspecs, push_provider: push_provider,
+          no_push_products: no_push_products,
         }
         install_hook
         return if spec_or_name.is_a?(String) || !respond_to?(:spm_dependency, true)
@@ -100,6 +100,7 @@ module CustomerIO
 
         @applied_to = installer
         refuse_trunk_pods!(installer)
+        refuse_conflicting_push!(installer)
         # With `incremental_installation`, CocoaPods regenerates only the targets whose inputs changed and keeps the
         # rest of the projects as written last time. The podspecs put everything that decides the packages (pin,
         # switches, subspecs) into the spec, so a kept target already has the right packages and build settings.
@@ -114,17 +115,14 @@ module CustomerIO
           pod_targets.each do |pod_target|
             # Per pod target: two app targets naming different subspecs get separate variants of the pod.
             subspecs = pod_target.specs.map { |spec| spec.name.split('/', 2)[1] }.compact.uniq
-            announce(pod_name, subspecs, registration[:notes])
             if regenerated && !regenerated.include?(pod_target.label)
               flattened << pod_target if flatten && pod_target.build_as_static_library?
               next
             end
 
-            products = (registration[:products] + subspecs.flat_map { |s| registration[:subspecs].fetch(s, []) }).uniq
-            packages = { CUSTOMERIO_IOS_URL => [{ 'kind' => 'exactVersion', 'version' => registration[:version] }, products] }
-            if (subspecs & registration[:firebase_subspecs]).any?
-              packages[FIREBASE_URL] = [FIREBASE_REQUIREMENT, %w[FirebaseMessaging]]
-            end
+            products = registration[:products] + subspecs.flat_map { |s| registration[:subspecs].fetch(s, []) }
+            products += registration[:no_push_products] unless registration[:push_provider] || (subspecs & PUSH_PRODUCTS.keys).any?
+            products.uniq!
 
             native_target = native_target_for(installer, pod_target)
             unless native_target.respond_to?(:package_product_dependencies)
@@ -132,7 +130,7 @@ module CustomerIO
                                       'generated Pods projects to add customerio-ios to. Please report this ' \
                                       'with your Podfile: https://github.com/customerio/customerio-reactnative/issues'
             end
-            link_packages(native_target, packages)
+            link_customerio_ios(native_target, { 'kind' => 'exactVersion', 'version' => registration[:version] }, products)
             if flatten && native_target.product_type == STATIC_LIBRARY
               native_target.build_configurations.each do |config|
                 config.build_settings['CONFIGURATION_BUILD_DIR'] = '${PODS_CONFIGURATION_BUILD_DIR}'
@@ -156,25 +154,41 @@ module CustomerIO
         raise Pod::Informative, <<~MSG
           customerio-reactnative 8 gets customerio-ios from its Swift package and can't be installed with customerio-ios's CocoaPods pods: #{trunk.join(', ')}.
           Remove the Podfile lines that add them, then run `pod install` again:
-          - the app target needs nothing more for customerio-ios: customerio-reactnative links it. If your app got FirebaseMessaging through CioFirebaseWrapper, use `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'` (FirebaseMessaging from firebase-ios-sdk's Swift package) or add FirebaseMessaging yourself;
+          - the app target needs nothing more for customerio-ios: customerio-reactnative links it. If your app got FirebaseMessaging through CioFirebaseWrapper, use `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'`, which adds the FirebaseMessaging pod as 7.x did;
           - a Notification Service Extension uses `pod 'customerio-reactnative-richpush/apn'` (or `/fcm`) with `:path => '../node_modules/customerio-reactnative'`;
           - a Live Activity widget adds the Swift package #{CUSTOMERIO_IOS_URL} in Xcode with the LiveActivities_Attributes and LiveActivities_Templates products, Up to Next Major Version from the major version of cioNativeiOSSdkVersion in node_modules/customerio-reactnative/package.json (for example 5.0.0).
           Migration guide: https://github.com/customerio/customerio-reactnative/blob/main/docs/migrate-7-to-8.md
         MSG
       end
 
+      # APN and FCM can't both be linked: their push handling would compete, as 7.x's subspecs couldn't resolve either.
+      def refuse_conflicting_push!(installer)
+        registrations.each do |pod_name, registration|
+          installer.pod_targets.select { |t| t.pod_name == pod_name }.each do |pod_target|
+            subspecs = pod_target.specs.map { |spec| spec.name.split('/', 2)[1] }.compact
+            providers = ((subspecs & PUSH_PRODUCTS.keys) + [registration[:push_provider]].compact).uniq
+            next unless providers.include?('apn') && (providers & %w[fcm fcm-core]).any?
+
+            raise Pod::Informative, "#{pod_target.label} asks for both APN and FCM push (#{providers.sort.join(', ')}, " \
+                                    'from its subspecs and `$customerio_push_provider`). Choose one push provider.'
+          end
+        end
+      end
+
       # React Native's and Expo's autolinking take `<package folder name>.podspec`, else the first `*.podspec` in the
       # folder, which is this package's rich push podspec. So a package folder with another name (a `file:` link or a
-      # workspace package) puts the rich push pod into the app instead of the SDK.
+      # workspace package) puts the rich push pod into the app, instead of the SDK or next to a Podfile's own SDK line,
+      # where its APN product would join the app's push provider.
       def refuse_rich_push_in_app!(installer)
         installer.aggregate_targets.each do |aggregate_target|
-          names = aggregate_target.pod_targets.map(&:pod_name)
-          next unless names.include?('customerio-reactnative-richpush') && !names.include?('customerio-reactnative')
+          next unless aggregate_target.pod_targets.any? { |t| t.pod_name == 'customerio-reactnative-richpush' }
           next unless aggregate_target.user_targets.any? { |t| t.product_type == 'com.apple.product-type.application' }
 
           raise Pod::Informative, <<~MSG
-            #{aggregate_target.label} installs customerio-reactnative-richpush, the Notification Service Extension pod, instead of customerio-reactnative.
-            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does), then run `pod install` again.
+            #{aggregate_target.label} installs customerio-reactnative-richpush, the Notification Service Extension pod, into an app target.
+            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{root = File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does), or name the podspec in your app's react-native.config.js:
+              dependencies: { 'customerio-reactnative': { platforms: { ios: { podspecPath: '#{File.join(root, 'customerio-reactnative.podspec')}' } } } }
+            Then run `pod install` again.
           MSG
         end
       end
@@ -183,30 +197,6 @@ module CustomerIO
 
       def global(name)
         Kernel.eval(name) if Kernel.eval("defined?(#{name})")
-      end
-
-      def read_gradle_switches(package_root, app_root)
-        script = 'process.stdout.write(JSON.stringify(require(process.argv[1]).readModuleSwitches(process.argv[2])))'
-        plugin = File.join(package_root, 'spm', 'autolinking-plugin.js')
-        output = IO.popen(['node', '-e', script, plugin, app_root], err: %i[child out], &:read)
-        unless $?.success?
-          raise Pod::Informative, "customerio-reactnative: couldn't read the module switches from " \
-                                  "#{File.join(app_root, 'android', 'gradle.properties')} with Node.js:\n#{output}\n" \
-                                  'Set them as Podfile globals instead, e.g. `$customerio_location_enabled = false` ' \
-                                  'at the top of the Podfile.'
-        end
-        JSON.parse(output).slice(*SWITCHES.keys)
-      end
-
-      def announce(pod_name, subspecs, notes)
-        subspecs.each do |subspec|
-          note = notes[subspec]
-          key = "#{pod_name}/#{subspec}"
-          next if note.nil? || @announced[key]
-
-          @announced[key] = true
-          Pod::UI.warn("#{pod_name}: the `#{subspec}` subspec #{note}")
-        end
       end
 
       # The pod target's Xcode target, in the main Pods project or a generate_multiple_pod_projects sub-project.
@@ -222,45 +212,29 @@ module CustomerIO
         nil
       end
 
-      def link_packages(native_target, packages)
+      def link_customerio_ios(native_target, requirement, products)
         project = native_target.project
-        packages.each do |url, (requirement, products)|
-          package = project.root_object.package_references.find { |p| p.respond_to?(:repositoryURL) && p.repositoryURL == url }
-          unless package
-            package = new_object(project, Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
-            package.repositoryURL = url
-            project.root_object.package_references << package
-          end
-          package.requirement = requirement
-
-          native_target.package_product_dependencies
-                       .select { |d| d.package == package && !products.include?(d.product_name) }
-                       .each { |d| native_target.package_product_dependencies.delete(d) }
-          products.each do |product|
-            next if native_target.package_product_dependencies.any? { |d| d.package == package && d.product_name == product }
-
-            dependency = new_object(project, Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
-            dependency.package = package
-            dependency.product_name = product
-            native_target.package_product_dependencies << dependency
-          end
+        package = project.root_object.package_references.find do |p|
+          p.respond_to?(:repositoryURL) && p.repositoryURL == CUSTOMERIO_IOS_URL
         end
-        (MANAGED_URLS - packages.keys).each { |url| unlink_package(native_target, url) }
-      end
+        unless package
+          package = new_object(project, Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+          package.repositoryURL = CUSTOMERIO_IOS_URL
+          project.root_object.package_references << package
+        end
+        package.requirement = requirement
 
-      # Removes a package this pod no longer uses (an app dropped the `fcm` subspec), from the target and, when no
-      # other target uses it, from the project. Incremental installs keep sub-projects between runs.
-      def unlink_package(native_target, url)
-        project = native_target.project
-        package = project.root_object.package_references.find { |p| p.respond_to?(:repositoryURL) && p.repositoryURL == url }
-        return unless package
-
-        native_target.package_product_dependencies.select { |d| d.package == package }
+        native_target.package_product_dependencies
+                     .select { |d| d.package == package && !products.include?(d.product_name) }
                      .each { |d| native_target.package_product_dependencies.delete(d) }
-        used = project.targets.any? do |t|
-          t.respond_to?(:package_product_dependencies) && t.package_product_dependencies.any? { |d| d.package == package }
+        products.each do |product|
+          next if native_target.package_product_dependencies.any? { |d| d.package == package && d.product_name == product }
+
+          dependency = new_object(project, Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+          dependency.package = package
+          dependency.product_name = product
+          native_target.package_product_dependencies << dependency
         end
-        project.root_object.package_references.delete(package) unless used
       end
 
       # CocoaPods' ID generator can hand out an ID already in use during post_install; probe for a free one.
@@ -306,6 +280,7 @@ module CustomerIO
       def validate_targets
         CustomerIO::SwiftPackages.refuse_trunk_pods!(self)
         CustomerIO::SwiftPackages.refuse_rich_push_in_app!(self)
+        CustomerIO::SwiftPackages.refuse_conflicting_push!(self)
         super
       end
 

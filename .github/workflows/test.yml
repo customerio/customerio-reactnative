@@ -47,14 +47,13 @@ jobs:
         ruby: ['2.6', '3.4']
     steps:
       - uses: actions/checkout@v7
-      # The gradle.properties fallback runs spm/autolinking-plugin.js.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
       - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
         with:
           ruby-version: ${{ matrix.ruby }}
       - run: gem install xcodeproj --no-document
+      # The podspec test evaluates customerio-reactnative.podspec with CocoaPods (skipped without it).
+      - if: matrix.ruby != '2.6'
+        run: gem install cocoapods --no-document
       - name: Swift packages for CocoaPods apps
         run: ruby scripts/test_cocoapods_swift_packages.rb
       - name: Deployment-target helper

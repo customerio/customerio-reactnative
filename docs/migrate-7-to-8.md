@@ -14,9 +14,10 @@ JavaScript API are unchanged.
 - **No Customer.io pod is installed.** Podfile lines for customerio-ios's own pods (`CustomerIO*`,
   `CioFirebaseWrapper`, `CustomerIOLiveActivities*`) stop `pod install` with a message saying what replaces
   them.
-- **Subspecs become switches.** The optional iOS modules (location, geofence, live activities) are
-  switched on with Podfile globals or `android/gradle.properties`, and both push providers are always
-  available. On CocoaPods, the 7.x subspecs still work and print a deprecation note.
+- **Your Podfile's subspecs keep working.** On CocoaPods, the 7.x subspecs choose the push provider and the
+  optional iOS modules (location, geofence, live activities) as before, and Podfile globals can make the same
+  choices. `android/gradle.properties` still only affects Android there. Swift Package Manager mode reads the
+  choices from `android/gradle.properties`. Only what you choose is linked, as in 7.x.
 
 ## Before you start
 
@@ -37,32 +38,35 @@ Then follow **A** to keep CocoaPods, or **B** to move to Swift Package Manager m
 
 ## A. Keep CocoaPods
 
-### A1. Move your subspecs to Podfile globals
+### A1. Your Podfile's subspecs
 
-7.x Podfiles keep installing: each subspec still does what it did and prints a deprecation note. To
-silence the notes, set the switches at the top of `ios/Podfile`, before any target, and drop the
-subspecs:
+Your 7.x Podfile needs no changes: each subspec links what it did in 7.x, now from customerio-ios's Swift
+package.
 
-| 7.x Podfile | 8.0 |
+| 7.x Podfile subspec | 8.0 |
 |---|---|
-| `pod 'customerio-reactnative/apn'`, `/nopush`, `/fcm-core` | Nothing (autolinking adds the pod). MessagingPushAPN and MessagingPushFCM are both linked; your AppDelegate picks one, as before. |
-| `pod 'customerio-reactnative/fcm'` | Unchanged: it adds FirebaseMessaging, now from firebase-ios-sdk's Swift package (8.7 up to, not including, 14, as in 7.x). Leave it out if your app already has FirebaseMessaging, such as from React Native Firebase (A4). |
-| `location` subspec | `$customerio_location_enabled = true` |
-| `geofence` subspec | `$customerio_geofence_enabled = true` (turns on location as well) |
-| `liveactivities` subspec | `$customerio_live_activities_enabled = true` |
+| none, or `nopush` | MessagingPush, with no push provider. |
+| `apn` | MessagingPushAPN. |
+| `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x, so it shares one Firebase with your app's other Firebase pods. Firebase 12 is the last on CocoaPods; for Firebase 13 or later, use `fcm-core` with your app's own Firebase. With React Native Firebase, use `fcm-core` (A4). |
+| `fcm-core` | MessagingPushFCM, with your app's own FirebaseMessaging. |
+| `location`, `geofence`, `liveactivities` | That module (geofence turns on location as well). |
+
+`pod install` stops if you combine `apn` with `fcm` or `fcm-core`. Podfile globals at the top of
+`ios/Podfile`, before any target, make the same choices; the subspecs add to them:
 
 ```ruby
 # ios/Podfile, at the top
+$customerio_push_provider = 'apn' # or 'fcm', 'fcm-core'
 $customerio_location_enabled = true
 $customerio_geofence_enabled = true
 $customerio_live_activities_enabled = true
 ```
 
-The modules are off by default. Without any of these globals, the SDK reads the same switches from
-`android/gradle.properties` (see B2). Run `pod install` after changing a switch. A module that is off is
-still callable from JavaScript, as in 7.x without the subspec: location and geofence calls do nothing,
-without an error or a warning; the live activity `start`, `update` and `end` calls reject with
-`live_activity_module_unavailable`, and `handleWidgetUrl` returns the URL unchanged.
+On CocoaPods, iOS ignores `android/gradle.properties`, as in 7.x: its location and geofence keys still turn
+those modules on for Android only. Run `pod install` after changing a subspec or global. A module that is off is still callable from JavaScript, as in 7.x without the subspec:
+location and geofence calls do nothing, without an error or a warning; the live activity `start`, `update`
+and `end` calls reject with `live_activity_module_unavailable`, and `handleWidgetUrl` returns the URL
+unchanged.
 
 ### A2. Extensions
 
@@ -84,7 +88,11 @@ without an error or a warning; the live activity `start`, `update` and `end` cal
 cd ios && pod install
 ```
 
-It works without `use_frameworks!` and with static or dynamic frameworks. Keep building the
+If your app gets the SDK from a folder not named `customerio-reactnative` (a workspace package or a `file:`
+link), name its podspec in `react-native.config.js` first (see Troubleshooting).
+
+It works without `use_frameworks!` and with static or dynamic frameworks (Firebase's pods need frameworks,
+below). Keep building the
 `.xcworkspace`. If your Podfile requires the 7.x deployment-target helper
 (`ios/cocoapods_deployment_target.rb`), it keeps working; see the
 [deployment-target guide](cocoapods-deployment-target-normalization.md).
@@ -100,16 +108,19 @@ installer.pods_project.targets.each do |target|
 end
 ```
 
-Your Swift code doesn't change: `import customerio_reactnative`, `import CioMessagingPushAPN` or
-`import CioMessagingPushFCM` work as before. FCM apps that get FirebaseMessaging through the `fcm` subspec now
-get it from Firebase's Swift package. Import `FirebaseCore` and `FirebaseMessaging` from it, in place of
-`import Firebase` (only those two are tested), and keep `import CioFirebaseWrapper`, which provides
-`MessagingPushFCM.initialize`.
+If `bundle exec pod install` fails with `cannot load such file -- kconv` on Ruby 3.4 or later, with or without
+this SDK, add `gem 'nkf'` to your Gemfile and run `bundle install`: older React Native templates (such as 0.79's)
+don't list it.
+
+Your Swift code doesn't change: `import customerio_reactnative`, `import CioMessagingPushAPN`, or
+`import CioMessagingPushFCM` with `import CioFirebaseWrapper`, work as before. Firebase's pods, such as the
+`fcm` subspec's FirebaseMessaging, need `use_frameworks!` as in 7.x and, with Xcode 27, the deployment-target
+helper: PromisesObjC, a pod Firebase depends on, targets iOS 9.
 
 ### A4. React Native Firebase
 
-React Native Firebase supplies FirebaseMessaging, so leave out the `fcm` subspec (no push subspec, or
-`fcm-core`, which is now a no-op). Tested on React Native 0.88 with React Native Firebase 26.4.2 in both of its
+React Native Firebase supplies FirebaseMessaging, so use the `fcm-core` subspec, as in 7.x, in place of
+`fcm`. Tested on React Native 0.88 with React Native Firebase 26.4.2 in both of its
 CocoaPods setups, and with 27.2.0 in its default:
 
 - **Its default, Firebase from Swift packages**: needs React Native Firebase 26.3.3 or later (26.1 to 26.3.2
@@ -179,19 +190,23 @@ app's `package.json`, the same keys the Android build uses:
 
 | 7.x Podfile subspec | 8.0 |
 |---|---|
-| `nopush`, `apn`, `fcm`, `fcm-core` | Nothing. MessagingPushAPN and MessagingPushFCM are both linked; your AppDelegate picks one, as before. FCM apps add Firebase themselves (B4). |
+| none, or `nopush` | Nothing: MessagingPush, with no push provider. |
+| `apn` | `customerio_push_provider=apn` |
+| `fcm`, `fcm-core` | `customerio_push_provider=fcm`. Your app adds FirebaseMessaging (B4). |
 | `location` | `customerio_location_enabled=true` |
 | `geofence` | `customerio_geofence_enabled=true` (turns on location as well) |
 | `liveactivities` | `customerio_live_activities_enabled=true` |
 
 ```properties
 # android/gradle.properties
+customerio_push_provider=apn
 customerio_location_enabled=true
 customerio_geofence_enabled=true
 customerio_live_activities_enabled=true
 ```
 
-The modules are off by default. Values follow Gradle's rules: `true`, `y` and `1` turn a module on.
+By default there's no push provider (the SDK links MessagingPush on its own) and every module is
+off; the Android build ignores `customerio_push_provider`. Module values follow Gradle's rules: `true`, `y` and `1` turn a module on.
 
 ### B3. Add customerio-ios to your app extensions
 
@@ -212,8 +227,8 @@ The extension code doesn't change.
 
 ### B4. Firebase (FCM apps only)
 
-The SDK links Customer.io's Firebase adapter, which finds FirebaseMessaging at runtime and brings no
-Firebase of its own. APN apps get no Firebase.
+With `customerio_push_provider=fcm`, the SDK links MessagingPushFCM and Customer.io's Firebase adapter,
+which finds FirebaseMessaging at runtime and brings no Firebase of its own. APN apps get no Firebase.
 
 Add `https://github.com/firebase/firebase-ios-sdk` in **File > Add Package Dependencies** and add
 **FirebaseMessaging** to your app target.
@@ -226,12 +241,12 @@ Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the ap
 npx react-native run-ios
 ```
 
-After you change a module switch in `gradle.properties`, run `npx react-native spm update` before
+After you change the push provider or a module switch in `gradle.properties`, run `npx react-native spm update` before
 building; the next build uses the new modules. If you build without it, React Native updates the SDK's
 package during that build, after Xcode has already loaded the old one, so that build stops with "its Swift
 package changed during this build, which still compiled the old one. Build again", and the next build uses
 the new modules. (`spm update` also adds the build phase that makes this check: run it once after
-installing or updating the SDK.) React Native 0.88 doesn't notice a `gradle.properties` created after the
+installing or updating the SDK.) React Native 0.88.0 doesn't notice a `gradle.properties` created after the
 last sync at all, so run `spm update` in that case.
 
 #### CI
@@ -245,11 +260,26 @@ last sync at all, so run `spm update` in that case.
 
 - **`pod install` stops with "customerio-reactnative 8 gets customerio-ios from its Swift package and
   can't be installed with customerio-ios's CocoaPods pods"**: remove the Podfile lines it names (A2).
+- **`pod install` stops because an app target installs customerio-reactnative-richpush, or CocoaPods finds
+  two sources for it**: your app gets the SDK from a folder not named `customerio-reactnative` (a workspace
+  package or a `file:` link), and React Native's autolinking took the rich push podspec, as 7.x's did. Name
+  the SDK's podspec in your app's `react-native.config.js`, and point the extension's `:path` at the same
+  folder:
+
+  ```js
+  dependencies: {
+    'customerio-reactnative': {
+      platforms: { ios: { podspecPath: '<the folder>/customerio-reactnative.podspec' } },
+    },
+  },
+  ```
 - **"Package.swift is missing for library …"** (SwiftPM mode): another library doesn't support SwiftPM
   mode. Run `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
   library's maintainer to ship a `Package.swift`, or use CocoaPods (A).
 - **Location or geofence calls do nothing on iOS**: set the switch (A1 or B2), then run `pod install` or
   `npx react-native spm update`, and rebuild.
+- **`No such module 'CioMessagingPushAPN'` (or `CioMessagingPushFCM`) when compiling the AppDelegate**:
+  choose that push provider (A1 or B2), then run `pod install` or `npx react-native spm update`.
 - **`NativeLiveActivities` can't be found when compiling the AppDelegate or SceneDelegate**: turn on live
   activities (A1 or B2).
 - **Undefined symbols for `CioLocationGeofence` or `CioLocation` after turning a module off**: code

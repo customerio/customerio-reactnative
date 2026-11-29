@@ -1,31 +1,20 @@
 # frozen_string_literal: true
 
 # Unit tests for ios/cocoapods_swift_packages.rb against real Xcodeproj projects and stubbed CocoaPods targets.
-# Usage: ruby scripts/test_cocoapods_swift_packages.rb (needs the xcodeproj gem and Node.js)
+# Usage: ruby scripts/test_cocoapods_swift_packages.rb (needs the xcodeproj gem; the podspec test needs CocoaPods)
 
 require 'fileutils'
 require 'json'
 require 'minitest/autorun'
+require 'open3'
+require 'rbconfig'
 require 'securerandom'
 require 'tmpdir'
 require 'xcodeproj'
-begin
-  require 'cocoapods'
-rescue LoadError, Gem::LoadError
-  # The module only needs these two from CocoaPods.
-  module Pod
-    class Informative < StandardError; end
-
-    module UI
-      def self.warnings
-        @warnings ||= []
-      end
-
-      def self.warn(message)
-        warnings << message
-      end
-    end
-  end
+# The module only needs this from CocoaPods. (CocoaPods itself can't load next to minitest here: its activesupport
+# wants an older minitest. The podspec test runs CocoaPods in a child process.)
+module Pod
+  class Informative < StandardError; end
 end
 require_relative '../ios/cocoapods_swift_packages'
 
@@ -54,19 +43,20 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   MAIN = {
     version: '5.3.1',
-    products: %w[DataPipelines MessagingPushAPN],
-    subspecs: { 'location' => %w[Location], 'geofence' => %w[Location LocationGeofence] },
-    firebase_subspecs: %w[fcm],
-    notes: { 'location' => 'is deprecated.' },
+    products: %w[DataPipelines],
+    subspecs: CustomerIO::SwiftPackages::PUSH_PRODUCTS.merge('location' => %w[Location],
+                                                             'geofence' => %w[Location LocationGeofence]),
+    push_provider: nil,
+    no_push_products: %w[MessagingPush],
   }.freeze
 
   def setup
     @dir = Dir.mktmpdir
     registrations.clear
-    %i[$customerio_location_enabled $customerio_geofence_enabled $customerio_live_activities_enabled].each do |name|
+    %i[$customerio_location_enabled $customerio_geofence_enabled $customerio_live_activities_enabled
+       $customerio_push_provider].each do |name|
       eval("#{name} = nil", binding, __FILE__, __LINE__) # rubocop:disable Security/Eval
     end
-    Pod::UI.warnings.clear if Pod::UI.respond_to?(:warnings)
   end
 
   def teardown
@@ -105,36 +95,65 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   # Switches
 
-  def test_switches_come_from_globals_when_any_is_set
+  def test_switches_come_from_podfile_globals
     $customerio_geofence_enabled = true
     $customerio_live_activities_enabled = '0'
-    switches = CustomerIO::SwiftPackages.module_switches(REPO_ROOT, '/nonexistent')
-    assert_equal({ 'location' => true, 'geofence' => true, 'liveActivities' => false }, switches)
+    switches = CustomerIO::SwiftPackages.module_switches
+    assert_equal({ 'location' => true, 'geofence' => true, 'liveActivities' => false, 'pushProvider' => nil }, switches)
   end
 
-  def test_switches_fall_back_to_gradle_properties
+  def test_the_push_provider_global_is_a_switch
+    $customerio_push_provider = 'FCM-core'
+    switches = CustomerIO::SwiftPackages.module_switches
+    assert_equal({ 'location' => false, 'geofence' => false, 'liveActivities' => false, 'pushProvider' => 'fcm-core' },
+                 switches)
+    $customerio_push_provider = 'apns'
+    error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.module_switches }
+    assert_match(/isn't a push provider/, error.message)
+  end
+
+  def test_switches_are_off_without_globals
+    switches = CustomerIO::SwiftPackages.module_switches
+    assert_equal({ 'location' => false, 'geofence' => false, 'liveActivities' => false, 'pushProvider' => nil }, switches)
+  end
+
+  # 7.x apps set android/gradle.properties' location and geofence keys for Android alone, and iOS took its modules
+  # from subspecs only. An unchanged 7.x APN Podfile must still get neither module on iOS.
+  def test_a_7x_app_with_android_location_gets_no_ios_location
     FileUtils.mkdir_p(File.join(@dir, 'android'))
+    FileUtils.mkdir_p(File.join(@dir, 'ios'))
     File.write(File.join(@dir, 'android', 'gradle.properties'),
-               "customerio_location_enabled=y\ncustomerio_live_activities_enabled=TRUE\n")
-    switches = CustomerIO::SwiftPackages.module_switches(REPO_ROOT, @dir)
-    assert_equal({ 'location' => true, 'geofence' => false, 'liveActivities' => true }, switches)
+               "customerio_location_enabled=true\ncustomerio_geofence_enabled=true\n")
+    evaluated = evaluate_podspec(app_root: @dir)
+    refute_match(/CIO_LOCATION_ENABLED|CIO_GEOFENCE_ENABLED/, evaluated['flags'])
+
+    registrations['customerio-reactnative'] = evaluated['registration'].transform_keys(&:to_sym)
+    pods = project
+    target = library(pods, 'customerio-reactnative')
+    apn = pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/apn])
+    CustomerIO::SwiftPackages.apply!(installer([apn], pods))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingInApp MessagingInbox
+                                                                       MessagingPushAPN] },
+                 packages(target))
   end
 
-  def test_switches_are_off_without_globals_or_gradle_properties
-    switches = CustomerIO::SwiftPackages.module_switches(REPO_ROOT, @dir)
-    assert_equal({ 'location' => false, 'geofence' => false, 'liveActivities' => false }, switches)
-  end
-
-  def test_app_root_follows_react_natives_app_path
-    ios = File.join(@dir, 'ios')
-    ENV.delete('APP_PATH')
-    assert_equal @dir, CustomerIO::SwiftPackages.app_root(ios)
-    ENV['APP_PATH'] = '../..'
-    assert_equal File.dirname(@dir), CustomerIO::SwiftPackages.app_root(ios)
-    ENV['APP_PATH'] = '/somewhere/app'
-    assert_equal '/somewhere/app', CustomerIO::SwiftPackages.app_root(ios)
-  ensure
-    ENV.delete('APP_PATH')
+  # Evaluates the real podspec with CocoaPods in a child process, the way `pod install` in <app_root>/ios would
+  # (React Native exports APP_PATH for podspecs), and returns its Swift flags and registration.
+  def evaluate_podspec(app_root:)
+    script = <<~RUBY
+      require 'cocoapods'
+      def min_ios_version_supported; '15.1'; end
+      def install_modules_dependencies(_spec); end
+      spec = Pod::Specification.from_file(ARGV[0])
+      puts JSON.generate(flags: spec.attributes_hash['pod_target_xcconfig']['OTHER_SWIFT_FLAGS'],
+                         registration: CustomerIO::SwiftPackages.registrations['customerio-reactnative'])
+    RUBY
+    output, status = Open3.capture2e({ 'APP_PATH' => app_root }, RbConfig.ruby, '-e', script,
+                                     File.join(REPO_ROOT, 'customerio-reactnative.podspec'),
+                                     chdir: File.join(app_root, 'ios'))
+    skip "evaluating the podspec needs CocoaPods: #{output.lines.first}" if output.include?('cannot load such file -- cocoapods')
+    assert status.success?, output
+    JSON.parse(output.lines.last)
   end
 
   # Wiring
@@ -148,7 +167,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods,
                                                aggregate: [AggregateTarget.new({ 'Release' => xcconfig })]))
 
-    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPushAPN] }, packages(target))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPush] }, packages(target))
     package = pods.root_object.package_references.first
     assert_equal({ 'kind' => 'exactVersion', 'version' => '5.3.1' }, package.requirement)
     assert_equal ['${PODS_CONFIGURATION_BUILD_DIR}'],
@@ -168,19 +187,48 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     assert_nil target.build_configurations.first.build_settings['CONFIGURATION_BUILD_DIR']
   end
 
-  def test_subspecs_add_their_products_and_fcm_adds_firebase
+  def test_subspecs_add_their_products
     registrations['customerio-reactnative'] = MAIN
     pods = project
     target = library(pods, 'customerio-reactnative')
     specs = %w[customerio-reactnative customerio-reactnative/geofence customerio-reactnative/fcm]
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', specs)], pods))
     assert_equal(
-      {
-        CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines Location LocationGeofence MessagingPushAPN],
-        CustomerIO::SwiftPackages::FIREBASE_URL => %w[FirebaseMessaging],
-      },
+      { CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL =>
+          %w[CioFirebaseWrapper DataPipelines Location LocationGeofence MessagingPushFCM] },
       packages(target)
     )
+  end
+
+  def test_no_push_provider_links_messaging_push_only
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    target = library(pods, 'customerio-reactnative')
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', %w[customerio-reactnative
+                                                                                         customerio-reactnative/nopush])], pods))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPush] }, packages(target))
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', %w[customerio-reactnative
+                                                                                         customerio-reactnative/apn])], pods))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPushAPN] }, packages(target))
+  end
+
+  def test_a_push_provider_global_replaces_messaging_push
+    registrations['customerio-reactnative'] = MAIN.merge(products: %w[DataPipelines MessagingPushFCM CioFirebaseWrapper],
+                                                         push_provider: 'fcm')
+    pods = project
+    target = library(pods, 'customerio-reactnative')
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[CioFirebaseWrapper DataPipelines MessagingPushFCM] },
+                 packages(target))
+  end
+
+  def test_refuses_apn_with_fcm
+    registrations['customerio-reactnative'] = MAIN.merge(push_provider: 'fcm-core')
+    clean = installer([pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/fcm])], project)
+    CustomerIO::SwiftPackages.refuse_conflicting_push!(clean)
+    mixed = installer([pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/apn])], project)
+    error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_conflicting_push!(mixed) }
+    assert_match(/both APN and FCM push \(apn, fcm-core/, error.message)
   end
 
   def test_rerunning_without_a_subspec_removes_what_it_added
@@ -190,7 +238,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     specs = %w[customerio-reactnative customerio-reactnative/location customerio-reactnative/fcm]
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', specs)], pods))
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods))
-    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPushAPN] }, packages(target))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPush] }, packages(target))
     assert_equal [CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL], pods.root_object.package_references.map(&:repositoryURL)
   end
 
@@ -203,7 +251,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     targets = [pod_target('customerio-reactnative-library'),
                pod_target('customerio-reactnative-framework', static: false)]
     CustomerIO::SwiftPackages.apply!(installer(targets, pods, subprojects: [sub]))
-    [static, dynamic].each { |t| assert_equal %w[DataPipelines MessagingPushAPN], packages(t).values.flatten }
+    [static, dynamic].each { |t| assert_equal %w[DataPipelines MessagingPush], packages(t).values.flatten }
     assert_empty pods.root_object.package_references
     assert_equal 1, sub.root_object.package_references.size
   end
@@ -218,11 +266,10 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
                           %w[customerio-reactnative customerio-reactnative/location customerio-reactnative/fcm],
                           static: false)]
     CustomerIO::SwiftPackages.apply!(installer(targets, pods))
-    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPushAPN] }, packages(plain))
+    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines MessagingPush] }, packages(plain))
     assert_equal(
       {
-        CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[DataPipelines Location MessagingPushAPN],
-        CustomerIO::SwiftPackages::FIREBASE_URL => %w[FirebaseMessaging],
+        CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[CioFirebaseWrapper DataPipelines Location MessagingPushFCM],
       },
       packages(with_fcm)
     )
@@ -234,7 +281,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     elsewhere = library(project('Other'), 'customerio-reactnative')
     results = { 'customerio-reactnative' => InstallationResult.new(elsewhere) }
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods, results: results))
-    assert_equal %w[DataPipelines MessagingPushAPN], packages(elsewhere).values.flatten
+    assert_equal %w[DataPipelines MessagingPush], packages(elsewhere).values.flatten
   end
 
   def test_a_missing_or_sourceless_target_fails_with_a_message
@@ -277,7 +324,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
   def test_rich_push_subspecs_pick_the_push_product
     registrations['customerio-reactnative-richpush'] = {
       version: '5.3.1', products: [], subspecs: { 'apn' => %w[MessagingPushAPN], 'fcm' => %w[MessagingPushFCM] },
-      firebase_subspecs: [], notes: {},
+      push_provider: nil, no_push_products: [],
     }
     pods = project
     target = library(pods, 'customerio-reactnative-richpush')
@@ -371,7 +418,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
   AppTarget = Struct.new(:product_type)
   AggregateWithUsers = Struct.new(:label, :pod_targets, :user_targets)
 
-  def test_refuses_the_rich_push_pod_in_an_app_without_the_sdk
+  def test_refuses_the_rich_push_pod_in_an_app_target
     rich_push = pod_target('customerio-reactnative-richpush', pod_name: 'customerio-reactnative-richpush')
     app = AggregateWithUsers.new('Pods-App', [rich_push], [AppTarget.new('com.apple.product-type.application')])
     extension = AggregateWithUsers.new('Pods-NotificationService', [rich_push],
@@ -381,6 +428,11 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     install.aggregate_targets = [app, extension]
     error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install) }
     assert_match(/Pods-App installs customerio-reactnative-richpush/, error.message)
+    assert_match(%r{podspecPath: '.*/customerio-reactnative\.podspec'}, error.message)
+    # Also next to the SDK's own pod, as when the Podfile names a subspec and autolinking adds the rich push pod.
+    sdk = pod_target('customerio-reactnative')
+    install.aggregate_targets = [AggregateWithUsers.new('Pods-App', [sdk, rich_push], app.user_targets), extension]
+    assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install) }
   end
 
   # React Native's SPMManager

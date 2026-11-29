@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 const LINKING_ERROR =
   `The package 'customerio-reactnative' doesn't seem to be linked. Make sure: \n\n` +
   Platform.select({
-    ios: "- You have run 'npx react-native spm update' (React Native's Swift Package Manager mode)\n",
+    ios: "- You have run 'pod install' (CocoaPods) or 'npx react-native spm update' (React Native's Swift Package Manager mode)\n",
     default: '',
   }) +
   '- You rebuilt the app after installing the package\n' +
