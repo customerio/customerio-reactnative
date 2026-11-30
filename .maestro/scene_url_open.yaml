@@ -4,5 +4,5 @@ name: React Native UIScene ordinary URL
 - extendedWaitUntil:
     visible: 'Customer.io React Native scene E2E ready'
     timeout: 60000
-- assertVisible: 'Routing: acknowledged'
+- assertVisible: 'Routing: ${ROUTING_MODE}'
 - assertVisible: 'Received: ${EXPECTED_URL}'

@@ -6,17 +6,49 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIXTURE_DIR="$REPO_ROOT/.maestro/fixtures/react-native-scene"
 APP_NAME="CioRnSceneHost"
 APP_ID="org.reactjs.native.example.CioRnSceneHost"
-RN_CLI_VERSION="20.2.0"
-RN_TEMPLATE_VERSION="0.87.0"
-RN_VERSION="0.88.0"
-# React Native 0.88.0 requires react ^19.3.0; the 0.87.0 template pins 19.2.3.
-REACT_VERSION="19.3.0"
+
+# How the host app is built, as customers' apps are:
+# - E2E_IOS_INTEGRATION: swiftpm (default), React Native's Swift Package Manager mode; or cocoapods, `pod install`
+#   with the 7.x subspecs in the Podfile and default linkage.
+# - E2E_HOST_LIFECYCLE: scene (default), React Native 0.88 with a SceneDelegate; or appdelegate, React Native
+#   0.84's AppDelegate-only template (CocoaPods only: Swift Package Manager mode needs 0.88). Run it on iOS 26
+#   (E2E_IOS_RUNTIME_MAJOR=26): iOS 27 stops an app built with its SDK at launch unless it adopts scenes.
+# - E2E_PUSH_PROVIDER: apn (default); or fcm (CocoaPods only), the `fcm` subspec with Firebase as pods.
+integration="${E2E_IOS_INTEGRATION:-swiftpm}"
+lifecycle="${E2E_HOST_LIFECYCLE:-scene}"
+push_provider="${E2E_PUSH_PROVIDER:-apn}"
+case "$integration/$lifecycle/$push_provider" in
+  swiftpm/scene/apn | cocoapods/scene/apn | cocoapods/scene/fcm | cocoapods/appdelegate/apn | cocoapods/appdelegate/fcm) ;;
+  *)
+    echo "error: unsupported E2E_IOS_INTEGRATION=$integration E2E_HOST_LIFECYCLE=$lifecycle E2E_PUSH_PROVIDER=$push_provider" >&2
+    exit 2
+    ;;
+esac
+if [[ "$lifecycle" == scene ]]; then
+  RN_CLI_VERSION="20.2.0"
+  RN_TEMPLATE_VERSION="0.87.0"
+  RN_VERSION="0.88.0"
+  # React Native 0.88.0 requires react ^19.3.0; the 0.87.0 template pins 19.2.3.
+  REACT_VERSION="19.3.0"
+  # The acknowledged handler (setDeepLinkHandler) is for scene hosts; both modes run.
+  routing_modes=(acknowledged linking)
+else
+  RN_CLI_VERSION="20.1.0"
+  RN_TEMPLATE_VERSION="0.84.1"
+  RN_VERSION="0.84.1"
+  REACT_VERSION=""
+  # AppDelegate-only hosts keep React Native Linking; the acknowledged handler and its declined flow don't apply.
+  routing_modes=(linking)
+fi
+lane="$integration, $lifecycle host, $push_provider"
 DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 if [[ "$DEVELOPER_DIR" == */CommandLineTools && -d /Applications/Xcode.app/Contents/Developer ]]; then
   DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 export DEVELOPER_DIR
 export MAESTRO_CLI_NO_ANALYTICS=1
+# CocoaPods needs a UTF-8 locale.
+export LANG=en_US.UTF-8
 
 for command in bundle jq maestro node npm npx python3 ruby xcodebuild xcrun; do
   command -v "$command" >/dev/null 2>&1 || {
@@ -140,7 +172,7 @@ cleanup() {
   fi
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
-      echo '## React Native scene notification routing'
+      echo "## React Native notification routing ($lane)"
       echo
       if [[ "$exit_code" -eq 0 ]]; then
         echo '**Classification:** scene-routing-passed'
@@ -307,10 +339,12 @@ run_notification_flow() {
 run_ordinary_url_flow() {
   local url="$1"
   local state="$2"
+  local mode="$3"
   local ordinary_args=(
     --device "$device_id"
     test
     -e "EXPECTED_URL=$url"
+    -e "ROUTING_MODE=$mode"
     .maestro/scene_url_open.yaml
   )
 
@@ -322,6 +356,7 @@ run_ordinary_url_flow() {
       --debug-output "$RUNNER_TEMP/react-native-scene-maestro-scene_url_open-$state"
       --flatten-debug-output
       -e "EXPECTED_URL=$url"
+      -e "ROUTING_MODE=$mode"
       .maestro/scene_url_open.yaml
     )
   fi
@@ -340,52 +375,95 @@ npx "@react-native-community/cli@$RN_CLI_VERSION" init "$APP_NAME" \
   --template "@react-native-community/template@$RN_TEMPLATE_VERSION" \
   --skip-install
 cd "$host"
-npm pkg set \
-  "dependencies.react=$REACT_VERSION" \
-  "dependencies.react-native=$RN_VERSION" \
-  "dependencies.@react-native/new-app-screen=$RN_VERSION"
-npm pkg set \
-  "devDependencies.@react-native/babel-preset=$RN_VERSION" \
-  "devDependencies.@react-native/eslint-config=$RN_VERSION" \
-  "devDependencies.@react-native/jest-preset=$RN_VERSION" \
-  "devDependencies.@react-native/metro-config=$RN_VERSION" \
-  "devDependencies.@react-native/typescript-config=$RN_VERSION" \
-  "devDependencies.react-test-renderer=$REACT_VERSION"
+if [[ -n "$REACT_VERSION" ]]; then
+  npm pkg set \
+    "dependencies.react=$REACT_VERSION" \
+    "dependencies.react-native=$RN_VERSION" \
+    "dependencies.@react-native/new-app-screen=$RN_VERSION"
+  npm pkg set \
+    "devDependencies.@react-native/babel-preset=$RN_VERSION" \
+    "devDependencies.@react-native/eslint-config=$RN_VERSION" \
+    "devDependencies.@react-native/jest-preset=$RN_VERSION" \
+    "devDependencies.@react-native/metro-config=$RN_VERSION" \
+    "devDependencies.@react-native/typescript-config=$RN_VERSION" \
+    "devDependencies.react-test-renderer=$REACT_VERSION"
+fi
 enter_phase install
 npm install "$package_dir/$package_name"
 
 cp "$FIXTURE_DIR/App.tsx" App.tsx
-cp "$FIXTURE_DIR/AppDelegate.swift" "ios/$APP_NAME/AppDelegate.swift"
-cp "$FIXTURE_DIR/SceneDelegate.swift" "ios/$APP_NAME/SceneDelegate.swift"
-
 plist="ios/$APP_NAME/Info.plist"
-/usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest' "$plist" >/dev/null 2>&1 || true
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest dict' "$plist"
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations dict' "$plist"
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication array' "$plist"
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict' "$plist"
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string Default Configuration' "$plist"
-# shellcheck disable=SC2016
-/usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string $(PRODUCT_MODULE_NAME).SceneDelegate' "$plist"
+if [[ "$lifecycle" == scene ]]; then
+  cp "$FIXTURE_DIR/AppDelegate.swift" "ios/$APP_NAME/AppDelegate.swift"
+  cp "$FIXTURE_DIR/SceneDelegate.swift" "ios/$APP_NAME/SceneDelegate.swift"
+  /usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest' "$plist" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest dict' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations dict' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication array' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string Default Configuration' "$plist"
+  # shellcheck disable=SC2016
+  /usr/libexec/PlistBuddy -c 'Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string $(PRODUCT_MODULE_NAME).SceneDelegate' "$plist"
+else
+  cp "$FIXTURE_DIR/AppDelegateOnly.swift" "ios/$APP_NAME/AppDelegate.swift"
+fi
+if [[ "$push_provider" == fcm ]]; then
+  # The FCM app's setup, as the example app's: configure Firebase, then initialize Customer.io's FCM push.
+  # Firebase reads the example's FCM app configuration; simctl's pushes don't go through FCM.
+  ruby -i -pe '
+    sub(/^import CioMessagingPushAPN$/, "import CioFirebaseWrapper\nimport CioMessagingPushFCM\nimport FirebaseCore")
+    sub(/^(\s*)MessagingPushAPN\.initialize\(/) { "#{$1}FirebaseApp.configure()\n#{$1}MessagingPushFCM.initialize(" }
+  ' "ios/$APP_NAME/AppDelegate.swift"
+  cp "$REPO_ROOT/example/ios/SampleApp/GoogleService-Info_fcm.plist" "ios/$APP_NAME/GoogleService-Info.plist"
+fi
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string cio-rn-scene-e2e' "$plist"
 
-enter_phase swift-packages
+enter_phase native-dependencies
+# The template's pinned CocoaPods (1.15) loads kconv through CFPropertyList, which Ruby 3.4 moved to the nkf gem;
+# newer templates list it.
+grep -q "gem 'nkf'" Gemfile || echo "gem 'nkf'" >> Gemfile
 bundle install
-bundle exec ruby "$FIXTURE_DIR/configure.rb" "ios/$APP_NAME.xcodeproj" "$APP_NAME"
-# The SceneDelegate fixture uses NativeLiveActivities, which the wrapper compiles only with this switch,
-# and the AppDelegate fixture initializes APN push, which the wrapper links only for this provider.
-printf '\ncustomerio_live_activities_enabled=true\ncustomerio_push_provider=apn\n' >> android/gradle.properties
-# React Native's Swift Package Manager mode, as a customer converts a template app. --deintegrate strips
-# the template's CocoaPods setup, which is why this runs under the template's bundle.
-bundle exec node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --yes
+bundle exec ruby "$FIXTURE_DIR/configure.rb" "ios/$APP_NAME.xcodeproj" "$APP_NAME" "$lifecycle" "$push_provider"
+# App.tsx checks the live activity bridge, which the wrapper compiles only with live activities on (and the
+# SceneDelegate fixture uses NativeLiveActivities); the AppDelegate fixture initializes the push provider.
+if [[ "$integration" == swiftpm ]]; then
+  printf '\ncustomerio_live_activities_enabled=true\ncustomerio_push_provider=%s\n' "$push_provider" >> android/gradle.properties
+  # React Native's Swift Package Manager mode, as a customer converts a template app. --deintegrate strips
+  # the template's CocoaPods setup, which is why this runs under the template's bundle.
+  bundle exec node node_modules/react-native/scripts/setup-apple-spm.js add --deintegrate --yes
+  container=(-project "ios/$APP_NAME.xcodeproj")
+else
+  # A 7.x Podfile: the subspecs in the app target, default linkage. Firebase's pods (`fcm`) need frameworks and,
+  # with Xcode 27, the deployment-target helper, as the migration guide says.
+  ruby -e '
+    provider = ARGV[0]; podfile = "ios/Podfile"; text = File.read(podfile)
+    path = ", :path => %q(../node_modules/customerio-reactnative)"
+    pods = ["  pod %q(customerio-reactnative/#{provider})#{path}\n", "  pod %q(customerio-reactnative/liveactivities)#{path}\n"].join
+    text.sub!(/^(  config = use_native_modules!)/) { "#{pods}#{$1}" } or abort("error: no use_native_modules! in the Podfile")
+    if provider == "fcm"
+      text.sub!(/^(prepare_react_native_project!\n)/) { "#{$1}require File.expand_path(%q(../node_modules/customerio-reactnative/ios/cocoapods_deployment_target), __dir__)\n" }
+      lines = text.lines
+      start = lines.index { |l| l.include?("react_native_post_install(") }
+      close = (start...lines.size).find { |i| lines[i] =~ /^\s*\)\s*$/ }
+      lines.insert(close + 1, %(    CustomerIO::CocoaPodsDeploymentTarget.normalize!(installer, minimum_ios_version: CustomerIO::CocoaPodsDeploymentTarget.maximum(min_ios_version_supported, "15.0"))\n))
+      text = lines.join
+    end
+    File.write(podfile, text)' "$push_provider"
+  if [[ "$push_provider" == fcm ]]; then
+    (cd ios && USE_FRAMEWORKS=static bundle exec pod install)
+  else
+    (cd ios && bundle exec pod install)
+  fi
+  container=(-workspace "ios/$APP_NAME.xcworkspace")
+fi
 
 enter_phase compile
 # Release builds every simulator architecture by default; the test only runs the destination's.
 xcodebuild -quiet \
-  -project "ios/$APP_NAME.xcodeproj" \
+  "${container[@]}" \
   -scheme "$APP_NAME" \
   -configuration Release \
   -destination "platform=iOS Simulator,id=$device_id" \
@@ -435,7 +513,7 @@ xcrun simctl spawn "$device_id" defaults write com.apple.launchservices.schemeap
   'com.apple.CoreSimulator.CoreSimulatorBridge-->cio-rn-scene-e2e' -string "$APP_ID"
 
 cd "$REPO_ROOT"
-for routing_mode in acknowledged linking; do
+for routing_mode in "${routing_modes[@]}"; do
   enter_phase "prepare-$routing_mode"
   prepare_args=(--device "$device_id" test -e "ROUTING_MODE=$routing_mode" .maestro/scene_push_prepare.yaml)
   if [[ -n "${RUNNER_TEMP:-}" ]]; then
@@ -456,13 +534,14 @@ for routing_mode in acknowledged linking; do
   python3 .maestro/set_persistent_banners.py --check "$section_store" "$APP_ID" \
     | sed "s/^/after prepare-$routing_mode: /" | tee -a "$notification_settings_log"
 
-  if [[ "$routing_mode" == acknowledged ]]; then
+  # Ordinary (non-Customer.io) URLs, once per host: in the first routing mode.
+  if [[ "$routing_mode" == "${routing_modes[0]}" ]]; then
     enter_phase "ordinary-link-warm-$routing_mode"
-    run_ordinary_url_flow 'cio-rn-scene-e2e://ordinary-warm' warm
+    run_ordinary_url_flow 'cio-rn-scene-e2e://ordinary-warm' warm "$routing_mode"
     xcrun simctl terminate "$device_id" "$APP_ID"
 
     enter_phase "ordinary-link-cold-$routing_mode"
-    run_ordinary_url_flow 'cio-rn-scene-e2e://ordinary-cold' cold
+    run_ordinary_url_flow 'cio-rn-scene-e2e://ordinary-cold' cold "$routing_mode"
   fi
   xcrun simctl terminate "$device_id" "$APP_ID"
 
