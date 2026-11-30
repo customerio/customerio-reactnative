@@ -39,8 +39,16 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     def pod_target_project_path(name)
       Pathname.new(root) + "#{name}.xcodeproj"
     end
+
+    def target_support_files_root
+      Pathname.new(root) + 'Target Support Files'
+    end
   end
-  Options = Struct.new(:incremental_installation)
+  Options = Struct.new(:incremental_installation, :skip_pods_project_generation) do
+    def skip_pods_project_generation?
+      skip_pods_project_generation
+    end
+  end
   Podfile = Struct.new(:installation_options)
   InstallationResult = Struct.new(:native_target)
   InstallationResults = Struct.new(:pod_target_installation_results)
@@ -96,9 +104,17 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
   end
 
   def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [], generated: nil,
-                incremental: false)
+                incremental: false, skip_generation: false)
     Installer.new(pod_targets, pods_project, subprojects, results && InstallationResults.new(results), aggregate,
-                  generated, Sandbox.new(@dir), Podfile.new(Options.new(incremental)))
+                  generated, Sandbox.new(@dir), Podfile.new(Options.new(incremental, skip_generation)))
+  end
+
+  # Writes `Target Support Files/<name>/<name>.release.xcconfig` in the sandbox and returns its path.
+  def support_xcconfig(name, content)
+    path = File.join(@dir, 'Target Support Files', name, "#{name}.release.xcconfig")
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, content)
+    path
   end
 
   # The project the last install generated, at Pods/<name>.xcodeproj: one static target per label, built into the
@@ -230,6 +246,24 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     assert_equal 'Pods-App.release.xcconfig', xcconfig.saved_to
   end
 
+  # A static pod with `s.dependency 'customerio-reactnative'` gets the module map flag in its own xcconfig, which clang
+  # rejects when the file isn't there.
+  def test_a_pod_that_depends_on_the_sdk_follows_its_module_map_into_the_shared_folder
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    library(pods, 'customerio-reactnative')
+    old_flag = '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio-reactnative/customerio_reactnative.modulemap"'
+    new_flag = '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio_reactnative.modulemap"'
+    dependent = support_xcconfig('MyNativeModule', "OTHER_CFLAGS = $(inherited) #{old_flag}\n" \
+                                                   "OTHER_SWIFT_FLAGS = $(inherited) -Xcc #{old_flag}\n")
+    unrelated = support_xcconfig('React-Core', "OTHER_CFLAGS = $(inherited)\n")
+    unrelated_mtime = File.mtime(unrelated)
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods))
+    assert_equal "OTHER_CFLAGS = $(inherited) #{new_flag}\nOTHER_SWIFT_FLAGS = $(inherited) -Xcc #{new_flag}\n",
+                 File.read(dependent)
+    assert_equal unrelated_mtime, File.mtime(unrelated)
+  end
+
   def test_a_framework_gets_the_products_folder_on_its_swift_search_path
     registrations['customerio-reactnative'] = MAIN
     pods = project
@@ -337,6 +371,14 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     assert_equal %w[DataPipelines MessagingPush], packages(elsewhere).values.flatten
   end
 
+  # A download-only Podfile (`install! 'cocoapods', :skip_pods_project_generation => true`) has no targets to change;
+  # whatever generates the projects adds customerio-ios.
+  def test_skip_pods_project_generation_leaves_the_install_alone
+    registrations['customerio-reactnative'] = MAIN
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], nil, skip_generation: true))
+    assert_empty Dir.glob(File.join(@dir, '**', '*'))
+  end
+
   def test_a_missing_or_sourceless_target_fails_with_a_message
     registrations['customerio-reactnative'] = MAIN
     error = assert_raises(Pod::Informative) do
@@ -408,7 +450,11 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     end
 
     def podfile
-      Podfile.new(Options.new(false))
+      Podfile.new(Options.new(false, false))
+    end
+
+    def sandbox
+      Sandbox.new('/nonexistent/Pods')
     end
 
     def initialize(pod_targets)

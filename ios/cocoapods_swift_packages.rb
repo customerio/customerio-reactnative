@@ -144,6 +144,11 @@ module CustomerIO
         @applied_to = installer
         refuse_trunk_pods!(installer)
         refuse_conflicting_push!(installer)
+        # With `skip_pods_project_generation`, CocoaPods generates no projects, so whatever builds the pods adds the
+        # package (docs/migrate-7-to-8.md). Not keyed on a nil pods_project: an incremental generate_multiple_pod_projects
+        # install can regenerate pod sub-projects while keeping the main project.
+        return if installer.podfile.installation_options.skip_pods_project_generation?
+
         # With `incremental_installation`, CocoaPods regenerates only the targets whose inputs changed and keeps the
         # rest of the projects as written last time. The podspecs put everything that decides the packages (pin,
         # switches, subspecs) into the spec, so a kept target already has the right packages and build settings. Whether
@@ -313,20 +318,23 @@ module CustomerIO
       end
 
       # A static-library pod built into the shared products folder leaves its module map at `<module>.modulemap`
-      # instead of `<label>/<module>.modulemap`; point the app targets' flags there. Edits the in-memory xcconfigs, as
-      # React Native does, because later post_install steps save the same objects.
+      # instead of `<label>/<module>.modulemap`. Every xcconfig that points at the old path follows it: the app targets'
+      # and those of pods that depend on this one. CocoaPods wrote them before post_install and doesn't write them
+      # again. The app targets' in-memory xcconfigs change too, as React Native edits them, because later post_install
+      # steps save those objects; its steps for pod targets read the files.
       def rewrite_module_map_paths(installer, pod_targets)
+        flattened = lambda do |text|
+          pod_targets.reduce(text) do |acc, t|
+            acc.gsub("${PODS_CONFIGURATION_BUILD_DIR}/#{t.label}/#{t.product_module_name}.modulemap",
+                     "${PODS_CONFIGURATION_BUILD_DIR}/#{t.product_module_name}.modulemap")
+          end
+        end
         installer.aggregate_targets.each do |aggregate_target|
           aggregate_target.xcconfigs.each do |config_name, config_file|
             changed = false
             %w[OTHER_CFLAGS OTHER_SWIFT_FLAGS].each do |key|
               value = config_file.attributes[key]
-              next unless value
-
-              updated = pod_targets.reduce(value) do |acc, t|
-                acc.gsub("${PODS_CONFIGURATION_BUILD_DIR}/#{t.label}/#{t.product_module_name}.modulemap",
-                         "${PODS_CONFIGURATION_BUILD_DIR}/#{t.product_module_name}.modulemap")
-              end
+              updated = value && flattened.call(value)
               next if updated == value
 
               config_file.attributes[key] = updated
@@ -334,6 +342,11 @@ module CustomerIO
             end
             config_file.save_as(aggregate_target.xcconfig_path(config_name)) if changed
           end
+        end
+        Dir.glob(File.join(installer.sandbox.target_support_files_root.to_s, '*', '*.xcconfig')).each do |path|
+          text = File.read(path)
+          updated = flattened.call(text)
+          File.write(path, updated) unless updated == text
         end
       end
     end

@@ -92,6 +92,17 @@ If your app gets the SDK from a folder not named `customerio-reactnative` (a wor
 link), name its podspec by absolute path in `react-native.config.js` first (see Troubleshooting). Expo apps install
 or link it as a folder named `customerio-reactnative` instead.
 
+If your Podfile sets `install! 'cocoapods', :skip_pods_project_generation => true`, CocoaPods generates no Pods
+project, so `pod install` can't add customerio-ios to the SDK's pods. Whatever generates your projects must add the
+Swift package `https://github.com/customerio/customerio-ios.git`, at exactly the version `cioNativeiOSSdkVersion`
+names in `node_modules/customerio-reactnative/package.json`, to the targets that build these pods:
+
+- `customerio-reactnative`: `DataPipelines`, `MessagingInApp` and `MessagingInbox`; the push provider's products
+  (`MessagingPushAPN`, or `MessagingPushFCM` and `CioFirebaseWrapper`), or `MessagingPush` without one; and the
+  modules you turn on (`Location`, `LocationGeofence`, and `LiveActivities` with `LiveActivities_Attributes` and
+  `LiveActivities_Templates`).
+- `customerio-reactnative-richpush`: `MessagingPushAPN`, or `MessagingPushFCM` with the `fcm` subspec.
+
 It works without `use_frameworks!` and with static or dynamic frameworks (Firebase's pods need frameworks,
 below). Keep building the
 `.xcworkspace`. If your Podfile requires the 7.x deployment-target helper
