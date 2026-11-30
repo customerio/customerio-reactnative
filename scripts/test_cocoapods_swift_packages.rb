@@ -15,6 +15,10 @@ require 'xcodeproj'
 # wants an older minitest. The podspec test runs CocoaPods in a child process.)
 module Pod
   class Informative < StandardError; end
+
+  module UI
+    def self.message(_text); end
+  end
 end
 require_relative '../ios/cocoapods_swift_packages'
 
@@ -25,11 +29,23 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     def build_as_static_library?
       static_library
     end
+
+    # With generate_multiple_pod_projects, each pod gets a project named after it.
+    def project_name
+      pod_name
+    end
   end
+  Sandbox = Struct.new(:root) do
+    def pod_target_project_path(name)
+      Pathname.new(root) + "#{name}.xcodeproj"
+    end
+  end
+  Options = Struct.new(:incremental_installation)
+  Podfile = Struct.new(:installation_options)
   InstallationResult = Struct.new(:native_target)
   InstallationResults = Struct.new(:pod_target_installation_results)
   Installer = Struct.new(:pod_targets, :pods_project, :pod_target_subprojects, :target_installation_results,
-                         :aggregate_targets, :generated_pod_targets)
+                         :aggregate_targets, :generated_pod_targets, :sandbox, :podfile, :clean_install)
   XCConfig = Struct.new(:attributes, :saved_to) do
     def save_as(path)
       self.saved_to = path
@@ -79,9 +95,23 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     project.new_target(:framework, name, :ios, '15.1')
   end
 
-  def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [], generated: nil)
+  def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [], generated: nil,
+                incremental: false)
     Installer.new(pod_targets, pods_project, subprojects, results && InstallationResults.new(results), aggregate,
-                  generated)
+                  generated, Sandbox.new(@dir), Podfile.new(Options.new(incremental)))
+  end
+
+  # The project the last install generated, at Pods/<name>.xcodeproj: one static target per label, built into the
+  # shared folder (flattened) or into its own.
+  def last_generated_project(name, flattened_by_label)
+    pods = project(name)
+    flattened_by_label.each do |label, flattened|
+      target = library(pods, label)
+      next unless flattened
+
+      target.build_configurations.each { |c| c.build_settings['CONFIGURATION_BUILD_DIR'] = '${PODS_CONFIGURATION_BUILD_DIR}' }
+    end
+    pods.save
   end
 
   def pod_target(label, specs = ['customerio-reactnative'], pod_name: 'customerio-reactnative', static: true)
@@ -377,6 +407,10 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
       []
     end
 
+    def podfile
+      Podfile.new(Options.new(false))
+    end
+
     def initialize(pod_targets)
       @pod_targets = pod_targets
     end
@@ -430,6 +464,47 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
                                                aggregate: [AggregateTarget.new({ 'Release' => xcconfig })]))
     assert_empty kept.package_product_dependencies
     assert_includes xcconfig.attributes['OTHER_SWIFT_FLAGS'], '"${PODS_CONFIGURATION_BUILD_DIR}/customerio_reactnative.modulemap"'
+  end
+
+  # incremental_installation keeps a target whose inputs didn't change; whether it's flattened depends on the other
+  # variants, so a change there must regenerate everything.
+
+  def test_two_static_variants_becoming_one_regenerate_every_target
+    registrations['customerio-reactnative'] = MAIN
+    last_generated_project('customerio-reactnative', 'customerio-reactnative' => false,
+                                                     'customerio-reactnative-location' => false)
+    install = installer([pod_target('customerio-reactnative')], nil, incremental: true)
+    CustomerIO::SwiftPackages.regenerate_if_flattening_changed!(install)
+    assert install.clean_install
+  end
+
+  def test_one_static_variant_becoming_two_regenerate_every_target
+    registrations['customerio-reactnative'] = MAIN
+    last_generated_project('customerio-reactnative', 'customerio-reactnative' => true)
+    targets = [pod_target('customerio-reactnative'),
+               pod_target('customerio-reactnative-location', %w[customerio-reactnative customerio-reactnative/location])]
+    install = installer(targets, nil, incremental: true)
+    CustomerIO::SwiftPackages.regenerate_if_flattening_changed!(install)
+    assert install.clean_install
+  end
+
+  def test_unchanged_flattening_or_a_full_install_keeps_cocoapods_incremental
+    registrations['customerio-reactnative'] = MAIN
+    last_generated_project('customerio-reactnative', 'customerio-reactnative' => true)
+    same = installer([pod_target('customerio-reactnative')], nil, incremental: true)
+    CustomerIO::SwiftPackages.regenerate_if_flattening_changed!(same)
+    refute same.clean_install
+
+    two = [pod_target('customerio-reactnative'),
+           pod_target('customerio-reactnative-location', %w[customerio-reactnative customerio-reactnative/location])]
+    full = installer(two, nil, incremental: false)
+    CustomerIO::SwiftPackages.regenerate_if_flattening_changed!(full)
+    refute full.clean_install
+
+    first = installer([pod_target('customerio-reactnative')], nil, incremental: true)
+    FileUtils.rm_rf(File.join(@dir, 'customerio-reactnative.xcodeproj'))
+    CustomerIO::SwiftPackages.regenerate_if_flattening_changed!(first)
+    refute first.clean_install
   end
 
   def test_two_static_variants_keep_their_own_folders
