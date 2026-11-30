@@ -20,9 +20,10 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
   } else if (__DEV__ && !hasWarnedNotEnabled) {
     hasWarnedNotEnabled = true;
     console.warn(
-      'Customer.io: Location module is not enabled. ' +
-        'To use location features, set customerio_location_enabled=true in ' +
-        "your app's android/gradle.properties (used for iOS as well) and rebuild."
+      'Customer.io: Location module is not enabled. Turn it on, then rebuild. ' +
+        'Android: customerio_location_enabled=true in android/gradle.properties. ' +
+        'iOS with CocoaPods: the location subspec or $customerio_location_enabled = true in the Podfile, then pod install. ' +
+        'iOS in Swift Package Manager mode: customerio_location_enabled=true in android/gradle.properties, then npx react-native spm update.'
     );
   }
 };

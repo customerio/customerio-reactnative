@@ -7,6 +7,12 @@
 @property(nonatomic, strong) id<NativeCustomerIOLiveActivitiesSpec> swiftBridge;
 @end
 
+// How to turn the module on, for calls made while it's off.
+static NSString *const kLiveActivitiesNotEnabled =
+    @"Live Activities are not enabled. With CocoaPods: the liveactivities subspec or "
+    @"$customerio_live_activities_enabled = true in the Podfile, then pod install. In Swift Package Manager mode: "
+    @"customerio_live_activities_enabled=true in android/gradle.properties, then npx react-native spm update.";
+
 @implementation RCTNativeLiveActivities
 
 RCT_EXPORT_MODULE()
@@ -19,7 +25,7 @@ RCT_EXPORT_MODULE()
 
 - (instancetype)init {
   if (self = [super init]) {
-    // Runtime class lookup - the Swift class only exists when the liveactivities subspec is installed.
+    // Runtime class lookup: the Swift class only exists when live activities are turned on at build time.
     Class swiftClass = NSClassFromString(@"NativeCustomerIOLiveActivities");
     if (swiftClass) {
       _swiftBridge = [[swiftClass alloc] init];
@@ -37,7 +43,7 @@ RCT_EXPORT_MODULE()
       resolve:(RCTPromiseResolveBlock)resolve
        reject:(RCTPromiseRejectBlock)reject {
   if (!_swiftBridge) {
-    reject(@"live_activity_module_unavailable", @"Live Activities are unavailable.", nil);
+    reject(@"live_activity_module_unavailable", kLiveActivitiesNotEnabled, nil);
     return;
   }
   [_swiftBridge start:payload resolve:resolve reject:reject];
@@ -48,7 +54,7 @@ RCT_EXPORT_MODULE()
        resolve:(RCTPromiseResolveBlock)resolve
         reject:(RCTPromiseRejectBlock)reject {
   if (!_swiftBridge) {
-    reject(@"live_activity_module_unavailable", @"Live Activities are unavailable.", nil);
+    reject(@"live_activity_module_unavailable", kLiveActivitiesNotEnabled, nil);
     return;
   }
   [_swiftBridge update:activityId payload:payload resolve:resolve reject:reject];
@@ -59,7 +65,7 @@ RCT_EXPORT_MODULE()
     resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject {
   if (!_swiftBridge) {
-    reject(@"live_activity_module_unavailable", @"Live Activities are unavailable.", nil);
+    reject(@"live_activity_module_unavailable", kLiveActivitiesNotEnabled, nil);
     return;
   }
   [_swiftBridge end:activityId payload:payload resolve:resolve reject:reject];
