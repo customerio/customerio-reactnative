@@ -343,7 +343,10 @@ module CustomerIO
             config_file.save_as(aggregate_target.xcconfig_path(config_name)) if changed
           end
         end
-        Dir.glob(File.join(installer.sandbox.target_support_files_root.to_s, '*', '*.xcconfig')).each do |path|
+        # `base:` keeps the sandbox path literal: a project folder with `[`, `]`, `{` or `*` in its name isn't a pattern.
+        root = installer.sandbox.target_support_files_root.to_s
+        Dir.glob('*/*.xcconfig', base: root).each do |relative|
+          path = File.join(root, relative)
           text = File.read(path)
           updated = flattened.call(text)
           File.write(path, updated) unless updated == text

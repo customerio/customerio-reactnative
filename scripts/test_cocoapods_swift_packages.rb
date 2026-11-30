@@ -104,14 +104,14 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
   end
 
   def installer(pod_targets, pods_project, subprojects: [], results: nil, aggregate: [], generated: nil,
-                incremental: false, skip_generation: false)
+                incremental: false, skip_generation: false, sandbox_root: @dir)
     Installer.new(pod_targets, pods_project, subprojects, results && InstallationResults.new(results), aggregate,
-                  generated, Sandbox.new(@dir), Podfile.new(Options.new(incremental, skip_generation)))
+                  generated, Sandbox.new(sandbox_root), Podfile.new(Options.new(incremental, skip_generation)))
   end
 
   # Writes `Target Support Files/<name>/<name>.release.xcconfig` in the sandbox and returns its path.
-  def support_xcconfig(name, content)
-    path = File.join(@dir, 'Target Support Files', name, "#{name}.release.xcconfig")
+  def support_xcconfig(name, content, sandbox_root: @dir)
+    path = File.join(sandbox_root, 'Target Support Files', name, "#{name}.release.xcconfig")
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, content)
     path
@@ -252,16 +252,31 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     registrations['customerio-reactnative'] = MAIN
     pods = project
     library(pods, 'customerio-reactnative')
-    old_flag = '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio-reactnative/customerio_reactnative.modulemap"'
-    new_flag = '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio_reactnative.modulemap"'
-    dependent = support_xcconfig('MyNativeModule', "OTHER_CFLAGS = $(inherited) #{old_flag}\n" \
-                                                   "OTHER_SWIFT_FLAGS = $(inherited) -Xcc #{old_flag}\n")
+    dependent = support_xcconfig('MyNativeModule', dependent_xcconfig(OLD_MODULE_MAP_FLAG))
     unrelated = support_xcconfig('React-Core', "OTHER_CFLAGS = $(inherited)\n")
     unrelated_mtime = File.mtime(unrelated)
     CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods))
-    assert_equal "OTHER_CFLAGS = $(inherited) #{new_flag}\nOTHER_SWIFT_FLAGS = $(inherited) -Xcc #{new_flag}\n",
-                 File.read(dependent)
+    assert_equal dependent_xcconfig(NEW_MODULE_MAP_FLAG), File.read(dependent)
     assert_equal unrelated_mtime, File.mtime(unrelated)
+  end
+
+  # Glob characters in the project's path are part of the path, not a pattern.
+  def test_a_dependent_pod_is_found_when_the_project_path_has_brackets
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    library(pods, 'customerio-reactnative')
+    root = File.join(@dir, 'My App [Copy]', 'ios', 'Pods')
+    dependent = support_xcconfig('MyNativeModule', dependent_xcconfig(OLD_MODULE_MAP_FLAG), sandbox_root: root)
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], pods, sandbox_root: root))
+    assert_equal dependent_xcconfig(NEW_MODULE_MAP_FLAG), File.read(dependent)
+  end
+
+  OLD_MODULE_MAP_FLAG =
+    '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio-reactnative/customerio_reactnative.modulemap"'
+  NEW_MODULE_MAP_FLAG = '-fmodule-map-file="${PODS_CONFIGURATION_BUILD_DIR}/customerio_reactnative.modulemap"'
+
+  def dependent_xcconfig(flag)
+    "OTHER_CFLAGS = $(inherited) #{flag}\nOTHER_SWIFT_FLAGS = $(inherited) -Xcc #{flag}\n"
   end
 
   def test_a_framework_gets_the_products_folder_on_its_swift_search_path
