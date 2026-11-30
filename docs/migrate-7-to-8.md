@@ -89,7 +89,8 @@ cd ios && pod install
 ```
 
 If your app gets the SDK from a folder not named `customerio-reactnative` (a workspace package or a `file:`
-link), name its podspec in `react-native.config.js` first (see Troubleshooting).
+link), name its podspec by absolute path in `react-native.config.js` first (see Troubleshooting). Expo apps install
+or link it as a folder named `customerio-reactnative` instead.
 
 It works without `use_frameworks!` and with static or dynamic frameworks (Firebase's pods need frameworks,
 below). Keep building the
@@ -259,20 +260,36 @@ last sync at all, so run `spm update` in that case.
 ## Troubleshooting
 
 - **`pod install` stops with "customerio-reactnative 8 gets customerio-ios from its Swift package and
-  can't be installed with customerio-ios's CocoaPods pods"**: remove the Podfile lines it names (A2).
+  can't be installed with customerio-ios's CocoaPods pods"**: remove the Podfile lines it names (A2). For a
+  module or push pod in the app target (`CustomerIOLocation`, `CustomerIOLocationGeofence`,
+  `CustomerIOLiveActivities`, `CustomerIOMessagingPushAPN`, `CustomerIOMessagingPushFCM`, `CioFirebaseWrapper`), turn
+  that module or push provider on with its subspec or Podfile global instead (A1), or it leaves the app. The error
+  lists the switch for each one.
 - **`pod install` stops because an app target installs customerio-reactnative-richpush, or CocoaPods finds
   two sources for it**: your app gets the SDK from a folder not named `customerio-reactnative` (a workspace
   package or a `file:` link), and React Native's autolinking took the rich push podspec, as 7.x's did. Name
-  the SDK's podspec in your app's `react-native.config.js`, and point the extension's `:path` at the same
-  folder:
+  the SDK's podspec by its absolute path in your app's `react-native.config.js` (a relative path fails
+  `pod install`), and point the extension's `:path` at the same folder:
 
   ```js
-  dependencies: {
-    'customerio-reactnative': {
-      platforms: { ios: { podspecPath: '<the folder>/customerio-reactnative.podspec' } },
+  const path = require('path');
+
+  module.exports = {
+    dependencies: {
+      'customerio-reactnative': {
+        platforms: {
+          ios: {
+            // The folder that holds the SDK, here packages/customerio-reactnative next to this file.
+            podspecPath: path.join(__dirname, 'packages/customerio-reactnative/customerio-reactnative.podspec'),
+          },
+        },
+      },
     },
-  },
+  };
   ```
+
+  Expo's autolinking doesn't read `react-native.config.js`, so Expo apps install or link the package as a
+  folder named `customerio-reactnative`.
 - **"Package.swift is missing for library …"** (SwiftPM mode): another library doesn't support SwiftPM
   mode. Run `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
   library's maintainer to ship a `Package.swift`, or use CocoaPods (A).

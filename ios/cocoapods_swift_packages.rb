@@ -41,6 +41,18 @@ module CustomerIO
     }.freeze
     # customerio-ios's own CocoaPods pods (on trunk up to 5.3.2), which never install alongside its Swift package.
     TRUNK_POD = /\A(CustomerIO[A-Za-z]*|CioFirebaseWrapper)\z/
+    # Trunk pods an app target may have used for an optional module or push provider => what turns it on in 8.0.
+    # Removing such a pod alone takes the module or provider out of the app.
+    FCM_SWITCH = "FCM push: the `fcm` subspec (adds the FirebaseMessaging pod, as 7.x did), `fcm-core` (your app's own " \
+                 "FirebaseMessaging) or `$customerio_push_provider = 'fcm'` (or 'fcm-core')"
+    POD_SWITCHES = {
+      'CustomerIOLocation' => 'location: the `location` subspec or `$customerio_location_enabled = true`',
+      'CustomerIOLocationGeofence' => 'geofence: the `geofence` subspec or `$customerio_geofence_enabled = true`',
+      'CustomerIOLiveActivities' => 'live activities: the `liveactivities` subspec or `$customerio_live_activities_enabled = true`',
+      'CustomerIOMessagingPushAPN' => "APN push: the `apn` subspec or `$customerio_push_provider = 'apn'`",
+      'CustomerIOMessagingPushFCM' => FCM_SWITCH,
+      'CioFirebaseWrapper' => FCM_SWITCH,
+    }.freeze
 
     @registrations = {}
 
@@ -155,10 +167,16 @@ module CustomerIO
         trunk = installer.pod_targets.map(&:pod_name).uniq.grep(TRUNK_POD).sort
         return if trunk.empty?
 
+        switches = trunk.map { |pod| POD_SWITCHES[pod] }.compact.uniq
+        unless switches.empty?
+          switches = "- in the app target, turn on what these pods brought, or it leaves the app. Use a subspec " \
+                     "(`pod 'customerio-reactnative/<subspec>', :path => '../node_modules/customerio-reactnative'`) or a " \
+                     "global at the top of the Podfile:\n#{switches.map { |line| "  - #{line}\n" }.join}"
+        end
         raise Pod::Informative, <<~MSG
           customerio-reactnative 8 gets customerio-ios from its Swift package and can't be installed with customerio-ios's CocoaPods pods: #{trunk.join(', ')}.
           Remove the Podfile lines that add them, then run `pod install` again:
-          - the app target needs nothing more for customerio-ios: customerio-reactnative links it. If your app got FirebaseMessaging through CioFirebaseWrapper, use `pod 'customerio-reactnative/fcm', :path => '../node_modules/customerio-reactnative'`, which adds the FirebaseMessaging pod as 7.x did;
+          #{Array(switches).join}- customerio-ios's other pods need nothing more in the app target: customerio-reactnative links customerio-ios;
           - a Notification Service Extension uses `pod 'customerio-reactnative-richpush/apn'` (or `/fcm`) with `:path => '../node_modules/customerio-reactnative'`;
           - a Live Activity widget adds the Swift package #{CUSTOMERIO_IOS_URL} in Xcode with the LiveActivities_Attributes and LiveActivities_Templates products, Up to Next Major Version from the major version of cioNativeiOSSdkVersion in node_modules/customerio-reactnative/package.json (for example 5.0.0).
           Migration guide: https://github.com/customerio/customerio-reactnative/blob/main/docs/migrate-7-to-8.md
@@ -190,7 +208,7 @@ module CustomerIO
 
           raise Pod::Informative, <<~MSG
             #{aggregate_target.label} installs customerio-reactnative-richpush, the Notification Service Extension pod, into an app target.
-            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{root = File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does), or name the podspec in your app's react-native.config.js:
+            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{root = File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does); Expo apps must, since Expo's autolinking doesn't read react-native.config.js. Other apps can instead name the podspec, by its absolute path, in react-native.config.js:
               dependencies: { 'customerio-reactnative': { platforms: { ios: { podspecPath: '#{File.join(root, 'customerio-reactnative.podspec')}' } } } }
             Then run `pod install` again.
           MSG

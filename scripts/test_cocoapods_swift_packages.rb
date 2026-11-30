@@ -330,6 +330,19 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
                pod_target('CioFirebaseWrapper', pod_name: 'CioFirebaseWrapper')]
     error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.apply!(installer(targets, pods)) }
     assert_match(/CocoaPods pods: CioFirebaseWrapper, CustomerIOLiveActivitiesAttributes\./, error.message)
+
+    # An app that installed a module's or push provider's pod directly keeps it only through the SDK's switch for it.
+    refuse = lambda do |*names|
+      listed = names.map { |name| pod_target(name, pod_name: name) }
+      assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_trunk_pods!(installer(listed, pods)) }.message
+    end
+    message = refuse.call('CustomerIOLocation', 'CustomerIOLiveActivities', 'CustomerIOMessagingPushAPN')
+    assert_match(/^  - location: the `location` subspec or `\$customerio_location_enabled = true`$/, message)
+    assert_match(/^  - live activities: the `liveactivities` subspec or `\$customerio_live_activities_enabled = true`$/, message)
+    assert_match(/^  - APN push: the `apn` subspec or `\$customerio_push_provider = 'apn'`$/, message)
+    refute_match(/geofence|FCM push/, message)
+    # The widget's pods only need the widget's Swift package.
+    refute_match(/turn on what these pods brought/, refuse.call('CustomerIOLiveActivitiesTemplates'))
   end
 
   def test_new_objects_never_reuse_an_id
@@ -381,7 +394,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     installer = FakeInstaller.new([pod_target('CioFirebaseWrapper', pod_name: 'CioFirebaseWrapper')])
     installer.singleton_class.prepend(CustomerIO::SwiftPackages::InstallerHook)
     error = assert_raises(Pod::Informative) { installer.send(:validate_targets) }
-    assert_match(/use `pod 'customerio-reactnative\/fcm'/, error.message)
+    assert_match(/  - FCM push: the `fcm` subspec/, error.message)
     assert_nil installer.validated
 
     clean = FakeInstaller.new([pod_target('customerio-reactnative')])
@@ -451,7 +464,8 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     install.aggregate_targets = [app, extension]
     error = assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install) }
     assert_match(/Pods-App installs customerio-reactnative-richpush/, error.message)
-    assert_match(%r{podspecPath: '.*/customerio-reactnative\.podspec'}, error.message)
+    assert_match(%r{podspecPath: '/.*/customerio-reactnative\.podspec'}, error.message)
+    assert_match(/Expo apps must/, error.message)
     # Also next to the SDK's own pod, as when the Podfile names a subspec and autolinking adds the rich push pod.
     sdk = pod_target('customerio-reactnative')
     install.aggregate_targets = [AggregateWithUsers.new('Pods-App', [sdk, rich_push], app.user_targets), extension]
