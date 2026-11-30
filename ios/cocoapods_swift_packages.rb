@@ -243,7 +243,7 @@ module CustomerIO
 
           raise Pod::Informative, <<~MSG
             #{aggregate_target.label} installs customerio-reactnative-richpush, the Notification Service Extension pod, into an app target.
-            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{root = File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does); Expo apps must, since Expo's autolinking doesn't read react-native.config.js. Other apps can instead name the podspec, by its absolute path, in react-native.config.js:
+            React Native's autolinking picks a package's podspec by its folder name and falls back to the first one it finds; this package's folder (#{root = File.realpath(File.expand_path('..', __dir__))}) isn't named customerio-reactnative. Install or link the package as a folder named customerio-reactnative (as `npm install customerio-reactnative` does). Expo apps must, since Expo's autolinking doesn't read react-native.config.js, and Expo goes by the real folder: a link named customerio-reactnative that points at a folder with another name doesn't help, so install the package from npm, or run `npm pack` in its folder and install the .tgz it makes. Other apps can instead name the podspec, by its absolute path, in react-native.config.js:
               dependencies: { 'customerio-reactnative': { platforms: { ios: { podspecPath: '#{File.join(root, 'customerio-reactnative.podspec')}' } } } }
             Then run `pod install` again.
           MSG

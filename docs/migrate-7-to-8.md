@@ -89,8 +89,8 @@ cd ios && pod install
 ```
 
 If your app gets the SDK from a folder not named `customerio-reactnative` (a workspace package or a `file:`
-link), name its podspec by absolute path in `react-native.config.js` first (see Troubleshooting). Expo apps install
-or link it as a folder named `customerio-reactnative` instead.
+link), name its podspec by absolute path in `react-native.config.js` first (see Troubleshooting). Expo apps need
+the package in a real folder named `customerio-reactnative` instead (see Troubleshooting).
 
 If your Podfile sets `install! 'cocoapods', :skip_pods_project_generation => true`, CocoaPods generates no Pods
 project, so `pod install` can't add customerio-ios to the SDK's pods. Whatever generates your projects must add the
@@ -299,8 +299,10 @@ last sync at all, so run `spm update` in that case.
   };
   ```
 
-  Expo's autolinking doesn't read `react-native.config.js`, so Expo apps install or link the package as a
-  folder named `customerio-reactnative`.
+  Expo's autolinking doesn't read `react-native.config.js`, so Expo apps need the package in a real folder named
+  `customerio-reactnative`. A symlink with that name doesn't help when it points at a folder with another name:
+  Expo's autolinking goes by the real folder. Install the package from npm, or run `npm pack` in its folder and
+  install the `.tgz` it makes.
 - **"Package.swift is missing for library …"** (SwiftPM mode): another library doesn't support SwiftPM
   mode. Run `npx react-native spm scaffold` and keep the result with `npx patch-package <library>`, ask the
   library's maintainer to ship a `Package.swift`, or use CocoaPods (A).
