@@ -156,6 +156,29 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     JSON.parse(output.lines.last)
   end
 
+  # The two podspecs can load the module through different paths (pnpm: the real path and node_modules' symlink), which
+  # Ruby 2.6 loads twice. The second load must keep the first pod's registration.
+  def test_loading_through_a_second_path_keeps_registrations
+    real = File.join(@dir, 'store', 'ios')
+    FileUtils.mkdir_p(real)
+    FileUtils.cp(File.join(REPO_ROOT, 'ios', 'cocoapods_swift_packages.rb'), real)
+    FileUtils.mkdir_p(File.join(@dir, 'node_modules'))
+    File.symlink(File.join(@dir, 'store'), File.join(@dir, 'node_modules', 'customerio-reactnative'))
+    linked = File.join(@dir, 'node_modules', 'customerio-reactnative', 'ios')
+    script = <<~RUBY
+      module Pod; class Informative < StandardError; end; end
+      load File.join(ARGV[0], 'cocoapods_swift_packages.rb')
+      CustomerIO::SwiftPackages.register('customerio-reactnative', version: '5.3.2', products: [])
+      load File.join(ARGV[1], 'cocoapods_swift_packages.rb')
+      CustomerIO::SwiftPackages.register('customerio-reactnative-richpush', version: '5.3.2', products: [])
+      puts CustomerIO::SwiftPackages.registrations.keys.join(',')
+    RUBY
+    output, status = Open3.capture2e(RbConfig.ruby, '-W', '-e', script, real, linked)
+    assert status.success?, output
+    assert_equal 'customerio-reactnative,customerio-reactnative-richpush', output.lines.last.strip
+    refute_match(/already initialized constant/, output)
+  end
+
   # Wiring
 
   def test_links_products_and_builds_a_static_library_into_the_shared_products_folder

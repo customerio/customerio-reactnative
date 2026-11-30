@@ -7,7 +7,7 @@ JavaScript API are unchanged.
 
 - **customerio-ios comes from its Swift package, never from a CocoaPods pod.** CocoaPods' central
   repository (trunk) stops accepting new versions on December 2, 2026, so new customerio-ios versions
-  can't be published there. 7.4.0 ships customerio-ios 5.3.1, the last version on trunk.
+  can't be published there. 7.4.0 ships customerio-ios 5.3.1 as pods.
 - **Your app can keep CocoaPods.** `pod install` adds customerio-ios to the SDK's pod as a Swift package,
   through React Native's `spm_dependency`. Or move to React Native's Swift Package Manager mode
   (`npx react-native spm`), which builds every native library as a Swift package.

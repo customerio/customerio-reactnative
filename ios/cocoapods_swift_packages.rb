@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+# The podspecs can reach this file through different paths (a pnpm or symlinked node_modules and its real path), and
+# Ruby 2.6 loads it once per path. Keep the first copy: its registrations, constants and hooks.
+return if defined?(CustomerIO::SwiftPackages)
+
 module CustomerIO
   # Adds customerio-ios to this package's pods as a Swift package, for apps that build their pods with CocoaPods.
   # No Customer.io pod is installed. React Native's Swift Package Manager mode doesn't use this file
@@ -35,7 +39,7 @@ module CustomerIO
       'fcm' => %w[MessagingPushFCM CioFirebaseWrapper],
       'fcm-core' => %w[MessagingPushFCM CioFirebaseWrapper],
     }.freeze
-    # Pods customerio-ios published to CocoaPods trunk up to 5.3.1.
+    # customerio-ios's own CocoaPods pods (on trunk up to 5.3.2), which never install alongside its Swift package.
     TRUNK_POD = /\A(CustomerIO[A-Za-z]*|CioFirebaseWrapper)\z/
 
     @registrations = {}
