@@ -276,6 +276,11 @@ last sync at all, so run `spm update` in that case.
   `CustomerIOLiveActivities`, `CustomerIOMessagingPushAPN`, `CustomerIOMessagingPushFCM`, `CioFirebaseWrapper`), turn
   that module or push provider on with its subspec or Podfile global instead (A1), or it leaves the app. The error
   lists the switch for each one.
+- **`pod install` stops with "customerio-reactnative needs React Native 0.79 or later on iOS"**: below 0.79,
+  React Native doesn't register the SDK's TurboModules on iOS, so the app would build and the SDK would do nothing
+  there (7.x behaves the same). Update React Native to 0.79 or later (Expo SDK 53 or later for Expo apps), then run
+  `pod install` again. The version comes from the `package.json` in the React Native folder your Podfile's
+  `use_react_native!` points at.
 - **`pod install` stops because an app target installs customerio-reactnative-richpush, or CocoaPods finds
   two sources for it**: your app gets the SDK from a folder not named `customerio-reactnative` (a workspace
   package or a `file:` link), and React Native's autolinking took the rich push podspec, as 7.x's did. Name
