@@ -5,6 +5,14 @@ name: Deploy SDK
 on:
   push:
     branches: [main] # all branches where deployments currently occur. Make sure this list matches list of branches in  `.releaserc` file.
+  # Publishes a release tag that never reached npm, for example when the tag step failed after pushing the tag.
+  # A manual run never cuts a release, and publishes nothing if npm already has the version.
+  workflow_dispatch:
+    inputs:
+      existing-git-tag:
+        description: 'Existing release tag to publish to npm (example: 8.0.1). Nothing is published if npm already has it, and no new release is cut.'
+        required: true
+        type: string
 
 permissions:
   id-token: write
@@ -12,12 +20,26 @@ permissions:
   issues: write # Bot creates an issue if there is an issue during deployment process
   pull-requests: write # allow bot to make comments on PRs after they get deployed
 
+# One run at a time, whole runs including the sample app builds, so two runs never release or publish at
+# once. Push runs, re-runs and manual runs share the group. A push run that starts after main has moved on
+# releases nothing, and the next one's semantic-release picks up every commit since the last tag, so
+# versions go out in order even when runs start out of push order.
+# `queue: max` keeps every waiting run (up to 100). Without it GitHub keeps only one, and a newer run
+# cancels the waiting one: a manual run or re-run arriving while a push run waits would hold that push's
+# release back until the next push to main.
+# actionlint 1.7.12 doesn't know `queue` yet, so .github/actionlint.yaml ignores that error for this file.
+concurrency:
+  group: deploy-sdk-release
+  queue: max
+
 jobs:
   deploy-git-tag:
     name: Deploy git tag
+    # A manual run only publishes an existing tag. semantic-release would cut a release from any unreleased
+    # commits on main.
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     outputs:
-      new_release_git_head: ${{ steps.semantic-release.outputs.new_release_git_head }}
       new_release_published: ${{ steps.semantic-release.outputs.new_release_published }}
       new_release_version: ${{ steps.semantic-release.outputs.new_release_version }}
     steps:
@@ -123,36 +145,86 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "ReactNative SDK failed deployment during step *create git tag*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
+                    "text": "ReactNative SDK failed deployment during step *create git tag*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. If the log shows the tag was pushed, re-running this job won't publish it: run this workflow manually with that tag (existing-git-tag) to publish it to npm. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
                   }
                 }
               ]
             }
 
-  # The only job that publishes to npm, and it cannot be started by hand: this workflow
-  # runs on push to main, and nothing in the repo exposes a dispatchable publish.
+  # The only job that publishes to npm: on a push run, the release deploy-git-tag just created; on a manual
+  # run, the existing tag it was given. npm trusts this workflow file in the `release` environment through
+  # OIDC whatever the event, so neither path needs an npm token.
   #
-  # To publish a version whose release failed, re-run THIS job from the Actions UI on the
-  # `Deploy SDK` run for that version — it checks out the release commit
-  # (`new_release_git_head`) and authenticates via OIDC through `environment: release`.
-  # Prefer that over adding a `workflow_dispatch` publish: a standalone publish workflow
-  # needs a long-lived NPM_TOKEN, which is the thing OIDC is here to avoid.
+  # To retry a failed publish, re-run the failed jobs of that run, or run this workflow manually with the
+  # tag. Only the manual run covers a tag whose run failed before this job started, or a run older than 30
+  # days, which GitHub won't re-run.
   deploy-npm:
     name: Deploy to npm
     needs: [deploy-git-tag]
-    if: needs.deploy-git-tag.outputs.new_release_published == 'true' # only run if a git tag was made.
+    # deploy-git-tag is skipped on a manual run, so this checks its result itself rather than relying on the
+    # default success(), which would skip this job too.
+    if: >-
+      ${{ !cancelled() &&
+      (github.event_name == 'workflow_dispatch' ||
+      (needs.deploy-git-tag.result == 'success' && needs.deploy-git-tag.outputs.new_release_published == 'true')) }}
     environment: release
     runs-on: ubuntu-latest
+    outputs:
+      newest: ${{ steps.release.outputs.newest }}
     steps:
+      - name: Get the version to publish
+        id: version
+        env:
+          NEW_RELEASE_VERSION: ${{ needs.deploy-git-tag.outputs.new_release_version }}
+          EXISTING_GIT_TAG: ${{ inputs.existing-git-tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            echo "version=$NEW_RELEASE_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow from main, not $GITHUB_REF."
+            exit 1
+          fi
+          # main only releases stable versions.
+          if [[ ! "$EXISTING_GIT_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::existing-git-tag must be a release version like 8.0.1."
+            exit 1
+          fi
+          echo "version=$EXISTING_GIT_TAG" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.deploy-git-tag.outputs.new_release_git_head }}
+          ref: refs/tags/${{ steps.version.outputs.version }}
+          # Every tag and main, for the checks below.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
           registry-url: 'https://registry.npmjs.org'
+
+      - name: Check the tag is a release from main, and whether it is the newest
+        id: release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag $VERSION is not on main, so it is not a release."
+            exit 1
+          fi
+          package_version="$(node -p "require('./package.json').version")"
+          if [[ "$package_version" != "$VERSION" ]]; then
+            echo "::error::package.json at tag $VERSION has version $package_version."
+            exit 1
+          fi
+          newest_tag="$(git tag --merged origin/main | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [[ "$newest_tag" == "$VERSION" ]]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # Pinned to the 11.x line rather than @latest. OIDC needs >= 11.5.1, which 11.x satisfies.
       # Node 24 no longer caps us at 11.x the way node 20 did, but the npm that node 24 bundles
@@ -169,11 +241,49 @@ jobs:
         run: npm run pre-deploy
 
       - name: Publish to npm
-        run: npm publish --tag latest
+        id: publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NEWEST: ${{ steps.release.outputs.newest }}
+        run: |
+          # Asks npm's exact-version and dist-tags URLs rather than `npm view`: the package document it reads
+          # is cached for up to five minutes, while a missing version and the dist-tags come back uncached.
+          registry="https://registry.npmjs.org"
+          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "$registry/customerio-reactnative/$VERSION")"
+          case "$status" in
+            200)
+              echo "::notice::customerio-reactnative@$VERSION is already on npm, so nothing was published."
+              exit 0
+              ;;
+            404) ;;
+            *)
+              echo "::error::Checking npm for customerio-reactnative@$VERSION returned HTTP $status."
+              exit 1
+              ;;
+          esac
+
+          # Only a release that is the newest on main and above npm's `latest` takes `latest`, so publishing an
+          # older release can't move it backward. The git tags hold even if a registry read lags a publish.
+          npm_latest="$(curl --fail --silent --show-error --retry 3 "$registry/-/package/customerio-reactnative/dist-tags" | jq --exit-status --raw-output '.latest')"
+          if [[ "$NEWEST" == "true" && "$(printf '%s\n%s\n' "$npm_latest" "$VERSION" | sort -V | tail -n 1)" == "$VERSION" ]]; then
+            dist_tag=latest
+          else
+            dist_tag=backfill
+            echo "::notice::A newer release exists on main or on npm (npm latest is $npm_latest), so $VERSION is published with the '$dist_tag' tag and 'latest' stays where it is. If newer releases on main never reached npm, publish them too: the newest one takes 'latest'."
+          fi
+          publish_args=(--tag "$dist_tag")
+          # npm's provenance names the commit the run started from as the source. On a manual run that's
+          # main, not the tag being published, so publish without provenance rather than point at the wrong code.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            publish_args+=(--provenance=false)
+          fi
+          npm publish "${publish_args[@]}"
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Notify team of successful deployment
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
-        if: ${{ success() }}
+        # Not when npm already had the version: that release was announced when it was published.
+        if: ${{ steps.publish.outputs.published == 'true' }}
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -201,7 +311,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "*Version ${{ needs.deploy-git-tag.outputs.new_release_version }}*\n\nReactNative SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{ needs.deploy-git-tag.outputs.new_release_version }}|create git tag>~\n~2. deploy to npm~\n\n"
+                    "text": "*Version ${{ steps.version.outputs.version }}*\n\nReactNative SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{ steps.version.outputs.version }}|create git tag>~\n~2. deploy to npm~\n\n"
                   }
                 }
               ]
@@ -237,7 +347,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "ReactNative SDK failed deployment during step *deploy to npm*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
+                    "text": "ReactNative SDK failed deployment during step *deploy to npm*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue, then re-run the failed jobs or run this workflow manually with the release tag (existing-git-tag). Nothing is published twice: a retry skips a version npm already has. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
                   }
                 }
               ]
@@ -245,8 +355,12 @@ jobs:
 
   publish-sample-apps-public-builds:
     # `deploy-git-tag` is needed for its `new_release_version` output, not for ordering. Right after
-    # publishing, npm's `latest` tag can still name the previous release.
+    # publishing, npm's `latest` tag can still name the previous release. A manual run skips deploy-git-tag,
+    # so it builds no sample apps; run `Publish Release Sample App` with the version for those.
     needs: [deploy-git-tag, deploy-npm]
+    # These builds go to public testers, so only the newest release gets them. Re-running an older run's
+    # failed publish after a newer release must not send testers an older SDK.
+    if: ${{ needs.deploy-npm.outputs.newest == 'true' }}
     uses: ./.github/workflows/build-release-sample-apps.yml
     with:
       sdk_version: ${{ needs.deploy-git-tag.outputs.new_release_version }}
