@@ -328,12 +328,15 @@ last sync at all, so run `spm update` in that case.
   package, which hold each module's privacy manifest. Xcode signs Swift package targets with automatic signing, so
   when your build command passes one signing identity to the whole build, such as fastlane's
   `gym(codesigning_identity: ...)` or `xcodebuild CODE_SIGN_IDENTITY=...`, the bundles get that identity but no team.
-  In 7.x they came from customerio-ios's pods, and CocoaPods doesn't sign resource bundles. Add
+  This happens even if your project uses automatic signing. In 7.x they came from customerio-ios's pods, and
+  CocoaPods doesn't sign resource bundles. The simplest fix is to drop the build-wide identity and pass only your
+  team, `DEVELOPMENT_TEAM=TEAMID` (on the `xcodebuild` command or in gym's `xcargs`). If every target in your app,
+  extensions included, already has a provisioning profile set, you can keep the identity instead: add
   `CODE_SIGN_STYLE=Manual` to the same command and give the identity's full name, which includes your team ID, for
   example `gym(codesigning_identity: 'Apple Distribution: Your Company (TEAMID)', xcargs: 'CODE_SIGN_STYLE=Manual')`
   or `xcodebuild archive ... CODE_SIGN_IDENTITY='Apple Distribution: Your Company (TEAMID)' CODE_SIGN_STYLE=Manual`.
-  A generic name such as `'Apple Distribution'` still fails. Or drop the build-wide identity and pass only your
-  team, `DEVELOPMENT_TEAM=TEAMID` (on the `xcodebuild` command or in gym's `xcargs`), or set signing on each target
-  in your project instead. A team set in your project or Podfile doesn't help, since project and Podfile settings
-  don't reach Swift package targets; settings on the build command do. Xcode's automatic signing, and signing set
-  on each target without a build-wide identity, aren't affected.
+  A generic name such as `'Apple Distribution'` still fails. `CODE_SIGN_STYLE` on the command line applies to every
+  target, so a target that signs automatically then fails with `requires a provisioning profile`. You can also set
+  signing on each target in your project instead. A team set in your project or Podfile doesn't help, since project
+  and Podfile settings don't reach Swift package targets; settings on the build command do. If your build command
+  doesn't pass a signing identity, you don't need to change anything.
