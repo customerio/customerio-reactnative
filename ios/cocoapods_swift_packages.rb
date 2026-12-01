@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'json'
+require 'pathname'
+
 # The podspecs can reach this file through different paths (a pnpm or symlinked node_modules and its real path), and
 # Ruby 2.6 loads it once per path. Keep the first copy: its registrations, constants and hooks.
 return if defined?(CustomerIO::SwiftPackages)
@@ -55,6 +58,11 @@ module CustomerIO
       'CustomerIOMessagingPushFCM' => FCM_SWITCH,
       'CioFirebaseWrapper' => FCM_SWITCH,
     }.freeze
+    # Below 0.79, React Native doesn't register the SDK's TurboModules on iOS, so the app builds and the SDK does
+    # nothing there.
+    MINIMUM_REACT_NATIVE = [0, 79].freeze
+    # The private CocoaPods installer steps InstallerHook overrides. CocoaPods 1.13 to 1.17 have both.
+    INSTALLER_STEPS = %i[validate_targets run_podfile_post_install_hooks].freeze
 
     @registrations = {}
 
@@ -101,15 +109,46 @@ module CustomerIO
       # React Native's list, then wires them in), and CocoaPods' installer (refuses trunk pods before CocoaPods'
       # own target checks, and wires the pods in after the Podfile's post_install if React Native didn't).
       def install_hook
-        if defined?(::Pod::Installer) && !::Pod::Installer.ancestors.include?(InstallerHook) &&
-           ::Pod::Installer.private_method_defined?(:validate_targets) &&
-           ::Pod::Installer.private_method_defined?(:run_podfile_post_install_hooks)
-          ::Pod::Installer.prepend(InstallerHook)
+        if defined?(::Pod::Installer)
+          missing_steps = INSTALLER_STEPS.reject { |step| ::Pod::Installer.private_method_defined?(step) }
+          if missing_steps.empty?
+            ::Pod::Installer.prepend(InstallerHook) unless ::Pod::Installer.ancestors.include?(InstallerHook)
+          elsif !defined?(::SPMManager)
+            # Raised while CocoaPods evaluates the podspec: no later step of this install is known to run our code.
+            version = defined?(::Pod::VERSION) ? ::Pod::VERSION : 'this version'
+            raise Pod::Informative, "customerio-reactnative can't add customerio-ios to its pods with CocoaPods " \
+                                    "#{version}: its installer has no #{missing_steps.map { |s| "`#{s}`" }.join(' or ')} " \
+                                    "step, and React Native's SPMManager (behind `spm_dependency`) isn't loaded. " \
+                                    'The build would then fail with `No such module` for customerio-ios modules. Use ' \
+                                    'CocoaPods 1.13 to 1.17 (React Native excludes 1.15.0 and 1.15.1), or report ' \
+                                    'this with your CocoaPods version: https://github.com/customerio/customerio-reactnative/issues'
+          end
         end
         return unless defined?(::SPMManager)
         return if ::SPMManager.ancestors.include?(SPMManagerHook)
 
         ::SPMManager.prepend(SPMManagerHook)
+      end
+
+      # `use_react_native!` exports REACT_NATIVE_PATH while CocoaPods reads the Podfile (relative to the Podfile's
+      # folder or absolute, depending on the React Native version), and React Native's pod scripts read its version
+      # from the package.json there. That's why this runs from the install hooks: React Native's autolinking
+      # evaluates the podspec before `use_react_native!`. Major and minor only, so release candidates and nightlies of
+      # a supported version pass. An install without the SDK's own pod (an extension's rich push pod) isn't checked.
+      def refuse_unsupported_react_native!(installer, react_native_path = ENV['REACT_NATIVE_PATH'], podfile_folder = nil)
+        return if react_native_path.to_s.empty?
+        return unless installer.pod_targets.any? { |t| t.pod_name == 'customerio-reactnative' }
+
+        path = Pathname.new(react_native_path)
+        path = Pathname.new(podfile_folder || ::Pod::Config.instance.installation_root) + path if path.relative?
+        version = JSON.parse(File.read(path + 'package.json'))['version'].to_s
+        return if (version.split('.').first(2).map(&:to_i) <=> MINIMUM_REACT_NATIVE) >= 0
+
+        minimum = MINIMUM_REACT_NATIVE.join('.')
+        raise Pod::Informative, "customerio-reactnative needs React Native #{minimum} or later on iOS, and this app has " \
+                                "React Native #{version}. Before #{minimum}, React Native doesn't register the SDK's " \
+                                'native modules, so the app would build and the SDK would do nothing on iOS. Update ' \
+                                'React Native (Expo SDK 53 or later for Expo apps), then run `pod install` again.'
       end
 
       # With `incremental_installation`, CocoaPods keeps a target whose inputs didn't change, but whether apply!
@@ -142,6 +181,7 @@ module CustomerIO
         return if @applied_to.equal?(installer)
 
         @applied_to = installer
+        refuse_unsupported_react_native!(installer)
         refuse_trunk_pods!(installer)
         refuse_conflicting_push!(installer)
         # With `skip_pods_project_generation`, CocoaPods generates no projects, so whatever builds the pods adds the
@@ -360,6 +400,7 @@ module CustomerIO
       # CocoaPods' own checks would otherwise reject some trunk pods first (CioFirebaseWrapper defines no module
       # map), with a message that says nothing about what replaces them.
       def validate_targets
+        CustomerIO::SwiftPackages.refuse_unsupported_react_native!(self)
         CustomerIO::SwiftPackages.refuse_trunk_pods!(self)
         CustomerIO::SwiftPackages.refuse_rich_push_in_app!(self)
         CustomerIO::SwiftPackages.refuse_conflicting_push!(self)
