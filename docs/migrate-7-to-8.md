@@ -315,3 +315,15 @@ last sync at all, so run `spm update` in that case.
 - **Undefined symbols for `CioLocationGeofence` or `CioLocation` after turning a module off**: code
   guarded by `#if canImport(...)` can still see the module an earlier build left in DerivedData.
   Clean the build folder (**Product > Clean Build Folder**) once.
+- **A release archive fails with `Signing for "Customer.io_CioMessagingPushAPN" requires a development team`**
+  (or another `Customer.io_<module>` target): those targets are the resource bundles of customerio-ios's Swift
+  package, which hold each module's privacy manifest. Xcode signs Swift package targets with automatic signing, so
+  when your build command passes one signing identity to the whole build, such as fastlane's
+  `gym(codesigning_identity: ...)` or `xcodebuild CODE_SIGN_IDENTITY=...`, the bundles get that identity but no team.
+  In 7.x they came from customerio-ios's pods, and CocoaPods doesn't sign resource bundles. Add
+  `CODE_SIGN_STYLE=Manual` to the same command, for example
+  `gym(codesigning_identity: 'Apple Distribution', xcargs: 'CODE_SIGN_STYLE=Manual')` or
+  `xcodebuild archive ... CODE_SIGN_IDENTITY='Apple Distribution' CODE_SIGN_STYLE=Manual`, or drop the build-wide
+  identity and set it on each target in your project instead. A team set in your project or Podfile doesn't help:
+  those settings don't reach Swift package targets. Xcode's automatic signing, and signing set on each target
+  without a build-wide identity, aren't affected.
