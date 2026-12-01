@@ -199,12 +199,6 @@ jobs:
           # Every tag and main, for the checks below.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'npm'
-          registry-url: 'https://registry.npmjs.org'
-
       - name: Check the tag is a release from main, and whether it is the newest
         id: release
         env:
@@ -214,7 +208,7 @@ jobs:
             echo "::error::Tag $VERSION is not on main, so it is not a release."
             exit 1
           fi
-          package_version="$(node -p "require('./package.json').version")"
+          package_version="$(jq --raw-output '.version' package.json)"
           if [[ "$package_version" != "$VERSION" ]]; then
             echo "::error::package.json at tag $VERSION has version $package_version."
             exit 1
@@ -226,45 +220,63 @@ jobs:
             echo "newest=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Pinned to the 11.x line rather than @latest. OIDC needs >= 11.5.1, which 11.x satisfies.
-      # Node 24 no longer caps us at 11.x the way node 20 did, but the npm that node 24 bundles
-      # varies by patch release and is not guaranteed to clear 11.5.1 — so keep publishing on an
-      # explicit pin rather than on whatever npm the runner happens to ship.
-      # Raise this deliberately, not by drifting with @latest.
-      - name: Install npm 11.5.1+ for OIDC support
-        run: npm install -g npm@11
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run pre-deploy
-        run: npm run pre-deploy
-
-      - name: Publish to npm
-        id: publish
+      # Before installing or building anything, so a retry of a version npm already has can't fail on the build.
+      # Asks npm's exact-version URL rather than `npm view`: the package document `npm view` reads is cached for
+      # up to five minutes, while a missing version comes back uncached.
+      - name: Check whether npm already has this version
+        id: registry
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          NEWEST: ${{ steps.release.outputs.newest }}
         run: |
-          # Asks npm's exact-version and dist-tags URLs rather than `npm view`: the package document it reads
-          # is cached for up to five minutes, while a missing version and the dist-tags come back uncached.
-          registry="https://registry.npmjs.org"
-          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "$registry/customerio-reactnative/$VERSION")"
+          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "https://registry.npmjs.org/customerio-reactnative/$VERSION")"
           case "$status" in
             200)
-              echo "::notice::customerio-reactnative@$VERSION is already on npm, so nothing was published."
-              exit 0
+              echo "::notice::customerio-reactnative@$VERSION is already on npm, so nothing is published."
+              echo "has_version=true" >> "$GITHUB_OUTPUT"
               ;;
-            404) ;;
+            404)
+              echo "has_version=false" >> "$GITHUB_OUTPUT"
+              ;;
             *)
               echo "::error::Checking npm for customerio-reactnative@$VERSION returned HTTP $status."
               exit 1
               ;;
           esac
 
+      - uses: actions/setup-node@v7
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
+        with:
+          node-version: '24'
+          cache: 'npm'
+          registry-url: 'https://registry.npmjs.org'
+
+      # Pinned to the 11.x line rather than @latest. OIDC needs >= 11.5.1, which 11.x satisfies.
+      # Node 24 no longer caps us at 11.x the way node 20 did, but the npm that node 24 bundles
+      # varies by patch release and is not guaranteed to clear 11.5.1 — so keep publishing on an
+      # explicit pin rather than on whatever npm the runner happens to ship.
+      # Raise this deliberately, not by drifting with @latest.
+      - name: Install npm 11.5.1+ for OIDC support
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
+        run: npm ci
+
+      - name: Run pre-deploy
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
+        run: npm run pre-deploy
+
+      - name: Publish to npm
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NEWEST: ${{ steps.release.outputs.newest }}
+        run: |
           # Only a release that is the newest on main and above npm's `latest` takes `latest`, so publishing an
           # older release can't move it backward. The git tags hold even if a registry read lags a publish.
-          npm_latest="$(curl --fail --silent --show-error --retry 3 "$registry/-/package/customerio-reactnative/dist-tags" | jq --exit-status --raw-output '.latest')"
+          # Reads the dist-tags URL rather than `npm view`, which can be up to five minutes stale.
+          npm_latest="$(curl --fail --silent --show-error --retry 3 "https://registry.npmjs.org/-/package/customerio-reactnative/dist-tags" | jq --exit-status --raw-output '.latest')"
           if [[ "$NEWEST" == "true" && "$(printf '%s\n%s\n' "$npm_latest" "$VERSION" | sort -V | tail -n 1)" == "$VERSION" ]]; then
             dist_tag=latest
           else
@@ -278,12 +290,11 @@ jobs:
             publish_args+=(--provenance=false)
           fi
           npm publish "${publish_args[@]}"
-          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Notify team of successful deployment
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
         # Not when npm already had the version: that release was announced when it was published.
-        if: ${{ steps.publish.outputs.published == 'true' }}
+        if: ${{ steps.registry.outputs.has_version == 'false' }}
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
