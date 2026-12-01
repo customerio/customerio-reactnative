@@ -24,7 +24,15 @@ JavaScript API are unchanged.
 - **React Native with the New Architecture:** 0.79 or later on CocoaPods, 0.88 or later in Swift
   Package Manager mode. On CocoaPods, React Native before 0.79 doesn't register the SDK's
   TurboModules; 7.x fails the same way there.
-- **Expo apps** keep customerio-reactnative 7.x until the customerio-expo-plugin release that supports 8.0.
+- **Expo apps** update customerio-expo-plugin to 5.0, the plugin release that works with customerio-reactnative
+  8.0, together with this package, and follow the plugin's
+  [migration guide](https://github.com/customerio/customerio-expo-plugin/blob/main/docs/migrate-4-to-5.md).
+- **Xcode 16 or later.** customerio-ios's Swift package depends on `customerio/jist` 0.1.0, whose manifest
+  declares `swift-tools-version: 6.0`, and Xcode before 16 can't resolve it.
+- **CI with restricted network access:** Xcode fetches customerio-ios and its dependencies from GitHub when it
+  resolves Swift packages, on CocoaPods too. The build machine needs to reach these repositories on github.com:
+  `customerio/customerio-ios`, `customerio/cdp-analytics-swift`, `customerio/jist`,
+  `LaunchDarkly/swift-eventsource`, `segmentio/sovran-swift` and `segmentio/jsonsafeencoding-swift`.
 - **Apps using React Native Firebase** keep CocoaPods (A); see A4. React Native Firebase ships no
   `Package.swift`, so it doesn't build in React Native's Swift Package Manager mode.
 
@@ -321,9 +329,11 @@ last sync at all, so run `spm update` in that case.
   when your build command passes one signing identity to the whole build, such as fastlane's
   `gym(codesigning_identity: ...)` or `xcodebuild CODE_SIGN_IDENTITY=...`, the bundles get that identity but no team.
   In 7.x they came from customerio-ios's pods, and CocoaPods doesn't sign resource bundles. Add
-  `CODE_SIGN_STYLE=Manual` to the same command, for example
-  `gym(codesigning_identity: 'Apple Distribution', xcargs: 'CODE_SIGN_STYLE=Manual')` or
-  `xcodebuild archive ... CODE_SIGN_IDENTITY='Apple Distribution' CODE_SIGN_STYLE=Manual`, or drop the build-wide
-  identity and set it on each target in your project instead. A team set in your project or Podfile doesn't help:
-  those settings don't reach Swift package targets. Xcode's automatic signing, and signing set on each target
-  without a build-wide identity, aren't affected.
+  `CODE_SIGN_STYLE=Manual` to the same command and give the identity's full name, which includes your team ID, for
+  example `gym(codesigning_identity: 'Apple Distribution: Your Company (TEAMID)', xcargs: 'CODE_SIGN_STYLE=Manual')`
+  or `xcodebuild archive ... CODE_SIGN_IDENTITY='Apple Distribution: Your Company (TEAMID)' CODE_SIGN_STYLE=Manual`.
+  A generic name such as `'Apple Distribution'` still fails. Or drop the build-wide identity and pass only your
+  team, `DEVELOPMENT_TEAM=TEAMID` (on the `xcodebuild` command or in gym's `xcargs`), or set signing on each target
+  in your project instead. A team set in your project or Podfile doesn't help, since project and Podfile settings
+  don't reach Swift package targets; settings on the build command do. Xcode's automatic signing, and signing set
+  on each target without a build-wide identity, aren't affected.
