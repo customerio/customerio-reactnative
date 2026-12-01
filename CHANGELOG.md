@@ -1,3 +1,9 @@
+## [8.0.1](https://github.com/customerio/customerio-reactnative/compare/8.0.0...8.0.1) (2026-12-01)
+
+### Bug Fixes
+
+* update the iOS SDK to 5.4.1, and stop pod install on unsupported React Native setups ([#713](https://github.com/customerio/customerio-reactnative/issues/713)) ([9e52c3e](https://github.com/customerio/customerio-reactnative/commit/9e52c3e6ccab35db01b49b0182f3c95287f84775))
+
 ## [8.0.0](https://github.com/customerio/customerio-reactnative/compare/7.4.0...8.0.0) (2026-12-01)
 
 ### ⚠ BREAKING CHANGES
