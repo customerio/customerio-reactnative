@@ -43,7 +43,9 @@ scene E2E host in Swift Package Manager mode. On React Native 0.77 to 0.80, upda
   (`classpath("com.android.tools.build:gradle:8.9.1")`), which needs Gradle 8.11.1 or later in
   `android/gradle/wrapper/gradle-wrapper.properties`.
 
-Expo apps keep customerio-reactnative 7.x until the customerio-expo-plugin release that supports 8.0.
+Expo apps use customerio-expo-plugin 5.0, the plugin release that works with customerio-reactnative 8.0. Coming
+from plugin 4.x, follow its
+[migration guide](https://github.com/customerio/customerio-expo-plugin/blob/main/docs/migrate-4-to-5.md).
 
 ---
 
@@ -300,14 +302,14 @@ static frameworks. Tested with React Native Firebase 26.4.2 (both) and 27.2.0 (i
 
 ## 🔴 Live Activities
 
-Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, turn the module on (`$customerio_live_activities_enabled = true` in the Podfile on CocoaPods, `customerio_live_activities_enabled=true` in `android/gradle.properties` in Swift Package Manager mode), and add a Widget Extension that renders the SDK's built-in templates (see [iOS installation](#ios)). Without the `Info.plist` key, iOS refuses to start any activity:
+Enable the activity types you use under the `liveNotifications` key of your SDK config. On iOS, also add `NSSupportsLiveActivities` to your app's `Info.plist`, turn the module on (the `liveactivities` subspec or `$customerio_live_activities_enabled = true` in the Podfile on CocoaPods, `customerio_live_activities_enabled=true` in `android/gradle.properties` in Swift Package Manager mode), and add a Widget Extension that renders the SDK's built-in templates (see [iOS installation](#ios)). Without the `Info.plist` key, iOS refuses to start any activity:
 
 ```xml
 <key>NSSupportsLiveActivities</key>
 <true/>
 ```
 
-**One manual step is required on iOS.** Forward every opened URL to the SDK from the host's active lifecycle, or taps on a Live Activity are not attributed. `NativeLiveActivities` comes from the SDK's Swift module, so import it. This only compiles once `customerio_live_activities_enabled=true` is set.
+**One manual step is required on iOS.** Forward every opened URL to the SDK from the host's active lifecycle, or taps on a Live Activity are not attributed. `NativeLiveActivities` comes from the SDK's Swift module, so import it. This only compiles once the module is on: on CocoaPods, the `liveactivities` subspec or `$customerio_live_activities_enabled = true` in the Podfile; in Swift Package Manager mode, `customerio_live_activities_enabled=true` in `android/gradle.properties`.
 
 For an AppDelegate host:
 

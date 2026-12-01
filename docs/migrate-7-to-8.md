@@ -24,7 +24,15 @@ JavaScript API are unchanged.
 - **React Native with the New Architecture:** 0.79 or later on CocoaPods, 0.88 or later in Swift
   Package Manager mode. On CocoaPods, React Native before 0.79 doesn't register the SDK's
   TurboModules; 7.x fails the same way there.
-- **Expo apps** keep customerio-reactnative 7.x until the customerio-expo-plugin release that supports 8.0.
+- **Expo apps** update customerio-expo-plugin to 5.0, the plugin release that works with customerio-reactnative
+  8.0, together with this package, and follow the plugin's
+  [migration guide](https://github.com/customerio/customerio-expo-plugin/blob/main/docs/migrate-4-to-5.md).
+- **Xcode 16 or later.** customerio-ios's Swift package depends on `customerio/jist` 0.1.0, whose manifest
+  declares `swift-tools-version: 6.0`, and Xcode before 16 can't resolve it.
+- **CI with restricted network access:** Xcode fetches customerio-ios and its dependencies from GitHub when it
+  resolves Swift packages, on CocoaPods too. The build machine needs to reach these repositories on github.com:
+  `customerio/customerio-ios`, `customerio/cdp-analytics-swift`, `customerio/jist`,
+  `LaunchDarkly/swift-eventsource`, `segmentio/sovran-swift` and `segmentio/jsonsafeencoding-swift`.
 - **Apps using React Native Firebase** keep CocoaPods (A); see A4. React Native Firebase ships no
   `Package.swift`, so it doesn't build in React Native's Swift Package Manager mode.
 
@@ -315,3 +323,20 @@ last sync at all, so run `spm update` in that case.
 - **Undefined symbols for `CioLocationGeofence` or `CioLocation` after turning a module off**: code
   guarded by `#if canImport(...)` can still see the module an earlier build left in DerivedData.
   Clean the build folder (**Product > Clean Build Folder**) once.
+- **A release archive fails with `Signing for "Customer.io_CioMessagingPushAPN" requires a development team`**
+  (or another `Customer.io_<module>` target): those targets are the resource bundles of customerio-ios's Swift
+  package, which hold each module's privacy manifest. Xcode signs Swift package targets with automatic signing, so
+  when your build command passes one signing identity to the whole build, such as fastlane's
+  `gym(codesigning_identity: ...)` or `xcodebuild CODE_SIGN_IDENTITY=...`, the bundles get that identity but no team.
+  This happens even if your project uses automatic signing. In 7.x they came from customerio-ios's pods, and
+  CocoaPods doesn't sign resource bundles. The simplest fix is to drop the build-wide identity and pass only your
+  team, `DEVELOPMENT_TEAM=TEAMID` (on the `xcodebuild` command or in gym's `xcargs`). If every target in your app,
+  extensions included, already has a provisioning profile set, you can keep the identity instead: add
+  `CODE_SIGN_STYLE=Manual` to the same command and give the identity's full name, which includes your team ID, for
+  example `gym(codesigning_identity: 'Apple Distribution: Your Company (TEAMID)', xcargs: 'CODE_SIGN_STYLE=Manual')`
+  or `xcodebuild archive ... CODE_SIGN_IDENTITY='Apple Distribution: Your Company (TEAMID)' CODE_SIGN_STYLE=Manual`.
+  A generic name such as `'Apple Distribution'` still fails. `CODE_SIGN_STYLE` on the command line applies to every
+  target, so a target that signs automatically then fails with `requires a provisioning profile`. You can also set
+  signing on each target in your project instead. A team set in your project or Podfile doesn't help, since project
+  and Podfile settings don't reach Swift package targets; settings on the build command do. If your build command
+  doesn't pass a signing identity, you don't need to change anything.
