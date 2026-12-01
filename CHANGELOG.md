@@ -1,3 +1,13 @@
+## [8.0.0](https://github.com/customerio/customerio-reactnative/compare/7.4.0...8.0.0) (2026-12-01)
+
+### ⚠ BREAKING CHANGES
+
+* get the native iOS SDK from its Swift package instead of CocoaPods pods (#710)
+
+### Features
+
+* get the native iOS SDK from its Swift package instead of CocoaPods pods ([#710](https://github.com/customerio/customerio-reactnative/issues/710)) ([b708611](https://github.com/customerio/customerio-reactnative/commit/b7086110d51501b3a696017b02f6ae260085d6b9))
+
 ## [7.4.0](https://github.com/customerio/customerio-reactnative/compare/7.3.2...7.4.0) (2026-11-27)
 
 ### Features
