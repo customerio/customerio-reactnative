@@ -263,8 +263,14 @@ restart_test_manager() {
   local label="$1"
   local pid
 
-  pid="$(xcrun simctl spawn "$device_id" launchctl list | awk '$3 == "com.apple.testmanagerd" { print $1 }' || true)"
-  if [[ -z "$pid" || "$pid" == "-" ]]; then
+  pid="$(xcrun simctl spawn "$device_id" launchctl list | awk '$3 == "com.apple.testmanagerd" { print $1; exit }' || true)"
+  if [[ -z "$pid" ]]; then
+    # No row at all: a runtime that renamed the service would leave this fix doing nothing.
+    echo "::warning::com.apple.testmanagerd is not in the simulator's launchctl list before $label; not restarted"
+    return 0
+  fi
+  if [[ "$pid" == "-" ]]; then
+    echo "testmanagerd not running before $label; launchd starts it on demand"
     return 0
   fi
   if xcrun simctl spawn "$device_id" launchctl stop com.apple.testmanagerd; then
