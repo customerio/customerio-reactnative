@@ -76,7 +76,7 @@ jobs:
         with:
           fetch-depth: 0 # Workaround for bug https://github.com/actions/checkout/issues/1471
 
-      # Select Xcode before anything that compiles or runs CocoaPods, so every iOS step uses it.
+      # Select Xcode before anything that compiles or resolves Swift packages, so every iOS step uses it.
       # Signing credentials are scoped to the distribution-only Fastlane step.
       - name: Setup ${{ inputs.platform_name }} environment for the ${{ inputs.platform }} sample app
         if: ${{ inputs.platform == 'ios' }}
@@ -91,7 +91,8 @@ jobs:
           expected-xcode-major: '27'
           expected-ios-sdk-major: '27'
 
-      # This file is untracked and needs to be created dynamically
+      # This file is untracked and needs to be created dynamically. Fastlane writes the app version into
+      # it below; scripts/setup_ios_project.rb then adds the push provider's packages in place.
       - name: Create SampleApp.xcodeproj file
         if: ${{ inputs.platform == 'ios' }}
         shell: bash
@@ -258,17 +259,17 @@ jobs:
           cache-dependency-path: |
             **/package-lock.json
 
-      - name: Cache CocoaPods downloaded dependencies for faster builds in the future
+      - name: Cache React Native's prebuilt iOS frameworks
         if: ${{ inputs.platform == 'ios' }}
         uses: actions/cache@v6
         with:
-          # CocoaPods' own download cache. The old `example/Pods` path never existed (the Podfile is in
-          # `example/ios`), so nothing was saved. The generated `example/ios/Pods` is rebuilt every run.
+          # `react-native spm update` downloads React, Hermes and their dependencies here, once per React
+          # Native version.
           path: |
-            ~/Library/Caches/CocoaPods
-          key: ${{ runner.os }}-${{ inputs.app_name }}-PodsDownloads-${{ github.ref }}
+            ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-rn-spm-artifacts-${{ hashFiles('example/package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-${{ inputs.app_name }}-PodsDownloads
+            ${{ runner.os }}-rn-spm-artifacts-
 
       - name: Install dependencies to build SDK
         run: npm ci
@@ -283,61 +284,13 @@ jobs:
             npm run ci:install_${{ inputs.platform }}
           fi
         working-directory: example
-        env:
-          CUSTOMER_IO_USE_GIT_SOURCES: ${{ inputs.platform == 'ios' && 'true' || 'false' }}
-          # Pull request verification builds install prebuilt React Native core and dependencies. Distribution
-          # and manually dispatched builds still compile them from source. React Native only uses the prebuilt
-          # artifacts when these equal "1".
-          RCT_USE_PREBUILT_RNCORE: ${{ github.event_name == 'pull_request' && !inputs.should_distribute && '1' || '0' }}
-          RCT_USE_RN_DEP: ${{ github.event_name == 'pull_request' && !inputs.should_distribute && '1' || '0' }}
 
-      - name: Verify Customer.io pod resolution through CocoaPods trunk
-        if: ${{ inputs.platform == 'ios' && inputs.app_name == 'APN' }}
-        working-directory: example
-        shell: bash
-        run: |
-          set -o pipefail
-          check_dir=$(mktemp -d "${RUNNER_TEMP}/customerio-cocoapods-trunk.XXXXXX")
-          trap 'rm -rf "$check_dir"' EXIT
-          customer_io_ios_version=$(node -p "require('../package.json').cioNativeiOSSdkVersion.replace(/^=\\s*/, '')")
-
-          cat > "$check_dir/Podfile" <<EOF
-          source 'https://cdn.cocoapods.org/'
-          install! 'cocoapods', :integrate_targets => false, :skip_pods_project_generation => true
-          platform :ios, '15.0'
-
-          target 'CustomerIOTrunkResolutionCheck' do
-            pod 'CustomerIO/MessagingPushAPN', '= ${customer_io_ios_version}'
-          end
-          EOF
-
-          set +e
-          bundle exec pod install --project-directory="$check_dir" --no-repo-update 2>&1 | tee "$check_dir/pod-install.log"
-          pod_install_status=${PIPESTATUS[0]}
-          set -e
-
-          if [[ "$pod_install_status" -eq 0 ]]; then
-            echo "CocoaPods trunk resolved CustomerIO/MessagingPushAPN ${customer_io_ios_version}."
-          elif grep -Eqi '429|too many requests' "$check_dir/pod-install.log"; then
-            echo "::warning::CocoaPods trunk smoke check was rate-limited; the Git-backed sample build remains the required CI path."
-          else
-            exit "$pod_install_status"
-          fi
-
-      - name: Audit CocoaPods deployment targets
+      # React Native finds the library, codegen registers its modules and views, and the generated Swift
+      # package pins customerio-ios and the optional modules the example's gradle.properties turns on.
+      - name: Check React Native SwiftPM autolinking
         if: ${{ inputs.platform == 'ios' }}
         working-directory: example
-        run: |
-          node ../scripts/test_react_native_ios_autolinking.js
-          bundle exec ruby ../scripts/test_cocoapods_deployment_target.rb
-          minimum_ios_version=$(bundle exec ruby -e \
-            "require './node_modules/react-native/scripts/react_native_pods'; \
-             require '../ios/cocoapods_deployment_target'; \
-             print CustomerIO::CocoaPodsDeploymentTarget.maximum(min_ios_version_supported, '15.0')")
-          bundle exec ruby ../scripts/audit_cocoapods_deployment_targets.rb \
-            --minimum "$minimum_ios_version" \
-            ios/Pods \
-            ios/SampleApp.xcodeproj
+        run: node ../scripts/test_react_native_ios_spm_autolinking.js
 
       # Build the app and upload to Firebase App Distribution
 
@@ -373,7 +326,7 @@ jobs:
             ./android/gradlew -p android :app:assembleTokenRelease ${PR_FAST_BUILD:+-PreactNativeArchitectures=arm64-v8a}
           else
             xcodebuild \
-              -workspace ios/SampleApp.xcworkspace \
+              -project ios/SampleApp.xcodeproj \
               -scheme SampleApp \
               -configuration Release \
               -sdk iphonesimulator \

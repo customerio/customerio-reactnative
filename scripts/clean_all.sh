@@ -3,7 +3,7 @@
 # This script sets up a fresh local dev environment for the example apps.
 #
 # If invoked while an existing setup exists, it will wipe out all
-# installed node modules and pods, and re-install them.
+# installed node modules and generated iOS packages, and re-install them.
 
 # Use script: ./scripts/clean_all.sh
 
@@ -36,7 +36,8 @@ clean_up() {
   rm -rf android/build
 
   cd "$EXAMPLES_DIR"
-  # Clean up the example ios app
+  # Clean up the example ios app (React Native's generated Swift packages live in ios/build). The
+  # CocoaPods files only exist in checkouts set up before 8.0; `run-ios` would pick that workspace.
   rm -rf ios/Pods
   rm -rf ios/build
   rm -f ios/Podfile.lock

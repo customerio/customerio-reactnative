@@ -21,8 +21,24 @@ concurrency:
 
 jobs:
   route-notifications:
-    name: RN scene notification routing on Xcode 27
+    name: ${{ matrix.name }}
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # React Native's Swift Package Manager mode on a scene host.
+          - name: RN scene notification routing on Xcode 27
+            integration: swiftpm
+            lifecycle: scene
+            runtime: '27'
+            artifact: react-native-scene-maestro-diagnostics
+          # CocoaPods with a 7.x Podfile (the `apn` and `liveactivities` subspecs), on the same scene host.
+          - name: RN scene notification routing on CocoaPods on Xcode 27
+            integration: cocoapods
+            lifecycle: scene
+            runtime: '27'
+            artifact: react-native-scene-maestro-diagnostics-cocoapods
     # The test step is capped at 50 minutes and the other steps normally take about 2 minutes
     # together, leaving room before the job cancellation. A step timeout fails the job while
     # evidence and notification steps can still run.
@@ -72,7 +88,9 @@ jobs:
         timeout-minutes: 50
         shell: bash
         env:
-          E2E_IOS_RUNTIME_MAJOR: '27'
+          E2E_IOS_RUNTIME_MAJOR: ${{ matrix.runtime }}
+          E2E_IOS_INTEGRATION: ${{ matrix.integration }}
+          E2E_HOST_LIFECYCLE: ${{ matrix.lifecycle }}
         run: .maestro/run_scene_push.sh
 
       - name: Upload Maestro diagnostics
@@ -80,7 +98,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: react-native-scene-maestro-diagnostics
+          name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/react-native-scene-maestro-*
           if-no-files-found: ignore
           retention-days: 7
@@ -91,4 +109,4 @@ jobs:
         uses: customerio/mobile-ci-tools/github-actions/slack-notify-scheduled-failure/v1@main
         with:
           slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
-          label: scene notification routing
+          label: ${{ matrix.name }}

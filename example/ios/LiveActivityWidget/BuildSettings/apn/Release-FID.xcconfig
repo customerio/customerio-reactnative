@@ -1,5 +1,3 @@
-#include "Pods/Target Support Files/Pods-LiveActivityWidget/Pods-LiveActivityWidget.release-fid.xcconfig"
-
 #include "apn/Common.xcconfig"
 
 PROVISIONING_PROFILE_SPECIFIER=match AdHoc io.customer.ami.LiveActivityWidget

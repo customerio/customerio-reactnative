@@ -1,8 +1,11 @@
 require "json"
+require_relative "ios/cocoapods_swift_packages"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
-# Used by customers to install native iOS dependencies inside their host iOS app.
+# For apps that build their pods with CocoaPods (bare React Native apps on CocoaPods, Expo apps on EAS Build).
+# customerio-ios comes from its Swift package (ios/cocoapods_swift_packages.rb), never from a pod. React Native's
+# Swift Package Manager mode doesn't use this file: spm/autolinking-plugin.js generates the package there.
 Pod::Spec.new do |s|
   s.name         = "customerio-reactnative"
   s.version      = package["version"]
@@ -12,80 +15,88 @@ Pod::Spec.new do |s|
   s.authors      = package["author"]
 
   s.platforms    = { :ios => min_ios_version_supported }
-  s.source       = { :git => "https://github.com/customerio/customerio-ios.git", :tag => "#{s.version}" }
+  s.source       = { :git => "https://github.com/customerio/customerio-reactnative.git", :tag => "#{s.version}" }
 
-  # The generated Swift compatibility header imports
-  # <customerio_reactnative/customerio_reactnative.h> in static-library builds.
-  s.header_dir   = "customerio_reactnative"
-  s.source_files = "ios/wrappers/**/*.{h,m,mm,swift}"
+  # Swift 5 language mode, as in the SwiftPM package (spm/autolinking-plugin.js).
+  s.swift_version = "5.0"
 
-  # React Native's helper for module dependencies, available in every supported version (0.77+).
-  # See https://github.com/facebook/react-native/blob/febf6b7f33fdb4904669f99d795eba4c0f95d7bf/scripts/cocoapods/new_architecture.rb#L79.
   install_modules_dependencies(s)
 
-  # Syntax of native iOS pods allows for automatically upgrading to the latest major version of the iOS SDK.
-  # Reference: https://guides.cocoapods.org/syntax/podfile.html#pod
-  s.dependency "CustomerIO/DataPipelines", package["cioNativeiOSSdkVersion"]
-  s.dependency "CustomerIO/MessagingInApp", package["cioNativeiOSSdkVersion"]
-  # Visual Notification Inbox UI (SwiftUI). Not optional: the bridge in ios/wrappers/inbox/* imports
-  # CioMessagingInbox, and a pod target only sees the modules its podspec declares.
-  s.dependency "CustomerIO/MessagingInbox", package["cioNativeiOSSdkVersion"]
-
-  # If we do not specify a default_subspec, then *all* dependencies inside of *all* the subspecs will be downloaded by cocoapods.
-  # We want customers to opt into push dependencies especially because the FCM subpsec downloads Firebase dependencies. APN customers should not install Firebase dependencies at all.
-  s.default_subspec = "nopush"
-
-  s.subspec "nopush" do |ss|
-    # This is the default subspec designed to not install any push dependencies. Customer should choose APN or FCM.
-    # The SDK at runtime currently requires the MessagingPush module so we do include it here.
-    ss.dependency "CustomerIO/MessagingPush", package["cioNativeiOSSdkVersion"]
+  # Optional modules and push provider: the 7.x subspecs below, or Podfile globals (`$customerio_location_enabled =
+  # true` before the targets), as in 7.x. android/gradle.properties is React Native's SwiftPM mode's, not read here.
+  switches = CustomerIO::SwiftPackages.module_switches
+  push_provider = switches["pushProvider"]
+  products = %w[DataPipelines MessagingInApp MessagingInbox] + CustomerIO::SwiftPackages::PUSH_PRODUCTS.fetch(push_provider, [])
+  defines = []
+  if switches["location"]
+    products << "Location"
+    defines << "-DCIO_LOCATION_ENABLED"
+  end
+  if switches["geofence"]
+    products << "LocationGeofence"
+    defines << "-DCIO_GEOFENCE_ENABLED"
+  end
+  if switches["liveActivities"]
+    products += %w[LiveActivities LiveActivities_Attributes LiveActivities_Templates]
+    defines << "-DCIO_LIVEACTIVITIES_ENABLED"
   end
 
-  # Note: Subspecs inherit all dependencies specified the parent spec (this file).
-  s.subspec "apn" do |ss|
-    ss.dependency "CustomerIO/MessagingPushAPN", package["cioNativeiOSSdkVersion"]
+  customerio_ios_version = package["cioNativeiOSSdkVersion"].to_s.sub(/\A=\s*/, "")
+  # As 7.x's `fcm` through CioFirebaseWrapper: FirebaseMessaging as a pod, so it shares one Firebase with the app's
+  # other Firebase pods. CioFirebaseWrapper (from customerio-ios's package) finds it at runtime.
+  firebase_messaging = ["FirebaseMessaging", ">= 8.7.0", "< 14.0.0"]
+
+  # Appended to what install_modules_dependencies set. The search path lets the .mm files import
+  # <CustomerIOReactNativeBridge/...>, a separate module only in SwiftPM mode. CUSTOMERIO_IOS_VERSION and
+  # CUSTOMERIO_IOS_PRODUCTS record the pin and the switches' products in the spec, so CocoaPods' incremental
+  # installation regenerates the target (and its package) when either changes.
+  xcconfig = (s.attributes_hash["pod_target_xcconfig"] || {}).dup
+  xcconfig["HEADER_SEARCH_PATHS"] = [xcconfig["HEADER_SEARCH_PATHS"] || "$(inherited)", "\"${PODS_TARGET_SRCROOT}/ios/bridge/include\""].join(" ")
+  xcconfig["OTHER_SWIFT_FLAGS"] = ([xcconfig["OTHER_SWIFT_FLAGS"] || "$(inherited)"] + defines).join(" ")
+  xcconfig["CUSTOMERIO_IOS_VERSION"] = customerio_ios_version
+  xcconfig["CUSTOMERIO_IOS_PRODUCTS"] = products.join(" ")
+  s.pod_target_xcconfig = xcconfig
+
+  # The bridge lives in `core`, which every other subspec depends on: CocoaPods leaves the root spec's own files
+  # out when a Podfile names only a subspec (a 7.x `pod 'customerio-reactnative/apn'` before autolinking).
+  # `core` is also the default, so a plain `pod 'customerio-reactnative'` (what autolinking adds) turns no module on.
+  # (`default_subspecs = :none` would leave the bridge out, and CocoaPods 1.17 crashes on it when a pod has two
+  # variants, such as two app targets with different linkage.)
+  s.default_subspec = "core"
+  s.subspec "core" do |ss|
+    ss.source_files = "ios/wrappers/**/*.{h,m,mm,swift}", "ios/bridge/**/*.{h,m}"
+    # Only the view-bridge protocols are public: Swift sees them through the pod's own module.
+    ss.public_header_files = "ios/bridge/include/**/*.h"
+    ss.dependency(*firebase_messaging) if push_provider == "fcm"
+  end
+  # The 7.x subspecs, which pick the push provider and optional modules as in 7.x. Their customerio-ios products
+  # are added at pod install (ios/cocoapods_swift_packages.rb), by the subspecs each pod target uses.
+  {
+    "location" => "-DCIO_LOCATION_ENABLED",
+    "geofence" => "-DCIO_GEOFENCE_ENABLED -DCIO_LOCATION_ENABLED",
+    "liveactivities" => "-DCIO_LIVEACTIVITIES_ENABLED",
+    "nopush" => nil,
+    "apn" => nil,
+    "fcm" => nil,
+    "fcm-core" => nil,
+  }.each do |name, subspec_defines|
+    s.subspec name do |ss|
+      ss.dependency "customerio-reactnative/core"
+      ss.dependency(*firebase_messaging) if name == "fcm"
+      ss.pod_target_xcconfig = { "OTHER_SWIFT_FLAGS" => "$(inherited) #{subspec_defines}" } if subspec_defines
+    end
   end
 
-  s.subspec "fcm" do |ss|
-    ss.dependency "CustomerIO/MessagingPushFCM", package["cioNativeiOSSdkVersion"]
-    # Customer.io Firebase Wrapper - provides Firebase integration
-    ss.dependency "CioFirebaseWrapper", package["cioNativeiOSSdkVersion"]
-  end
-
-  # FCM for apps that get FirebaseMessaging from somewhere else, such as React Native Firebase 26.1+ with its default
-  # Swift Package Manager setup. The `fcm` subspec adds Firebase from CocoaPods as well, and two copies of Firebase fail
-  # the build. This one adds only the adapter, which finds FirebaseMessaging at runtime; MessagingPushFCM.initialize
-  # stops the app if FirebaseMessaging isn't linked.
-  s.subspec "fcm-core" do |ss|
-    ss.dependency "CustomerIO/MessagingPushFCM", package["cioNativeiOSSdkVersion"]
-    ss.dependency "CioFirebaseWrapper/Core", package["cioNativeiOSSdkVersion"]
-  end
-
-  # Location module is optional - customers must opt in by adding this subspec.
-  s.subspec "location" do |ss|
-    ss.dependency "CustomerIO/Location", package["cioNativeiOSSdkVersion"]
-    ss.pod_target_xcconfig = {
-      'OTHER_SWIFT_FLAGS' => '$(inherited) -DCIO_LOCATION_ENABLED'
-    }
-  end
-
-  # Geofence module is optional - customers must opt in by adding this subspec.
-  # It pulls in Location transitively (CustomerIO/LocationGeofence depends on it).
-  # Geofence implies Location, so this subspec also enables the Location wrapper code.
-  s.subspec "geofence" do |ss|
-    ss.dependency "CustomerIO/LocationGeofence", package["cioNativeiOSSdkVersion"]
-    ss.pod_target_xcconfig = {
-      'OTHER_SWIFT_FLAGS' => '$(inherited) -DCIO_GEOFENCE_ENABLED -DCIO_LOCATION_ENABLED'
-    }
-  end
-
-  # Live Activities module is optional - customers must opt in by adding this subspec, and must
-  # also add a Widget Extension target that renders the built-in templates. See the docs.
-  s.subspec "liveactivities" do |ss|
-    ss.dependency "CustomerIO/LiveActivities", package["cioNativeiOSSdkVersion"]
-    ss.dependency "CustomerIO/LiveActivitiesTemplates", package["cioNativeiOSSdkVersion"]
-    ss.pod_target_xcconfig = {
-      'OTHER_SWIFT_FLAGS' => '$(inherited) -DCIO_LIVEACTIVITIES_ENABLED'
-    }
-  end
+  CustomerIO::SwiftPackages.register(s,
+    version: customerio_ios_version,
+    products: products,
+    subspecs: CustomerIO::SwiftPackages::PUSH_PRODUCTS.merge(
+      "location" => %w[Location],
+      "geofence" => %w[Location LocationGeofence],
+      "liveactivities" => %w[LiveActivities LiveActivities_Attributes LiveActivities_Templates]
+    ),
+    push_provider: push_provider,
+    # As 7.x's `nopush`: the push module without a provider, which the bridge imports.
+    no_push_products: %w[MessagingPush]
+  )
 end

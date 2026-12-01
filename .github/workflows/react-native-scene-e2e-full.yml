@@ -48,7 +48,7 @@ jobs:
 
             while IFS= read -r -d '' path; do
               case "$path" in
-                .github/workflows/react-native-scene-e2e.yml|.github/workflows/react-native-scene-e2e-full.yml|.maestro/*|scripts/test_ios_deep_link_request_store.swift)
+                .github/workflows/react-native-scene-e2e.yml|.github/workflows/react-native-scene-e2e-full.yml|.maestro/*|scripts/test_ios_deep_link_request_store.swift|spm/*|customerio-reactnative.podspec|ios/cocoapods_swift_packages.rb)
                   run=true
                   break
                   ;;

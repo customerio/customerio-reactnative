@@ -1,5 +1,10 @@
 # CocoaPods deployment-target normalization
 
+> [!NOTE]
+> From customerio-reactnative 8.0, customerio-ios comes from its Swift package rather than CocoaPods, so no
+> Customer.io pod reaches this helper. It still raises other pods' low deployment targets, and Podfiles that
+> `require` it from 7.x keep loading it unchanged.
+
 Xcode validates the deployment target of every generated CocoaPods target, including dependency,
 aggregate, privacy-manifest, and resource-bundle targets. Xcode 27 rejects targets below the build
 range supported by its iOS SDK even when the dependency itself is source-compatible with your app.

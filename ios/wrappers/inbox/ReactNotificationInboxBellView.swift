@@ -1,4 +1,8 @@
 import CioMessagingInbox
+#if canImport(CustomerIOReactNativeBridge)
+// A separate module in SwiftPM mode; under CocoaPods the protocols come from this pod's own module.
+import CustomerIOReactNativeBridge
+#endif
 import Foundation
 import SwiftUI
 import UIKit
@@ -16,7 +20,7 @@ import UIKit
 /// iOS 16+ because the panel is a sheet with system detents.
 @available(iOS 16.0, *)
 @objc(ReactNotificationInboxBellView)
-class ReactNotificationInboxBellView: NSObject {
+final class ReactNotificationInboxBellView: NSObject, CIORNInboxBellViewBridge {
     private weak var eventEmitter: AnyObject?
     private weak var containerView: UIView?
     private let hostingController: UIHostingController<NotificationInboxOverlay>
@@ -48,7 +52,7 @@ class ReactNotificationInboxBellView: NSObject {
     }
 
     @objc
-    func setEventEmitter(_ eventEmitter: AnyObject?) {
+    func setEventEmitter(_ eventEmitter: NSObject?) {
         self.eventEmitter = eventEmitter
     }
 

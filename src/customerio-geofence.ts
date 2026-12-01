@@ -20,9 +20,10 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
   } else if (__DEV__ && !hasWarnedNotEnabled) {
     hasWarnedNotEnabled = true;
     console.warn(
-      'Customer.io: Geofence module is not enabled. ' +
-        'To use geofence features, set customerio_geofence_enabled=true in ' +
-        'gradle.properties (Android) or add the geofence subspec to your Podfile (iOS).'
+      'Customer.io: Geofence module is not enabled. Turn it on, then rebuild. ' +
+        'Android: customerio_geofence_enabled=true in android/gradle.properties. ' +
+        'iOS with CocoaPods: the geofence subspec or $customerio_geofence_enabled = true in the Podfile, then pod install. ' +
+        'iOS in Swift Package Manager mode: customerio_geofence_enabled=true in android/gradle.properties, then npx react-native spm update.'
     );
   }
 };
@@ -31,8 +32,9 @@ const withNativeModule = (fn: (native: CodegenSpec) => void): void => {
  * Public entry point for the optional Geofence module.
  *
  * Geofence runs automatically once enabled. Apps opt in by passing a `geofence` config to
- * `initialize` and enabling the module at build time: set `customerio_geofence_enabled=true`
- * in `gradle.properties` (Android) or add the `geofence` subspec to your Podfile (iOS).
+ * `initialize` and enabling the module at build time: `customerio_geofence_enabled=true` in
+ * `android/gradle.properties` for Android and for iOS in React Native's Swift Package Manager mode,
+ * or on iOS with CocoaPods the `geofence` subspec or `$customerio_geofence_enabled = true` in the Podfile.
  * Enabling geofence also enables the Location module, which geofence depends on.
  *
  * @public

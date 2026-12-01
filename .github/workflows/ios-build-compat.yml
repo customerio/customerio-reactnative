@@ -1,0 +1,172 @@
+name: iOS build compatibility
+
+# Builds a stock React Native template app against the packed SDK both ways it installs on iOS: React
+# Native's Swift Package Manager mode, and CocoaPods (customerio-ios still comes from its Swift package,
+# with a rich push extension on customerio-reactnative-richpush). The example app carries extra setup;
+# this is what a customer's app looks like after following the README.
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'spm/**'
+      - 'src/specs/**'
+      - '*.podspec'
+      - 'scripts/add_ios_notification_service_extension.rb'
+      - 'scripts/add_ios_second_app_target.rb'
+      - 'scripts/test_extension_pin_resolution.sh'
+      - 'example/scripts/setup_ios_project.rb'
+      - 'example/Gemfile*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-ios-template-host.sh'
+      - 'scripts/test_react_native_ios_spm_autolinking.js'
+      - '.github/workflows/ios-build-compat.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The extension pin the example's setup script writes and the README gives (customerio-ios Up to Next Major
+  # from the pin's major version) must keep resolving with the SDK's exact pin when package.json's
+  # cioNativeiOSSdkVersion moves.
+  extension-pin:
+    name: Extension pin resolves with the SDK pin
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Xcode
+        uses: customerio/mobile-ci-tools/github-actions/ios/setup-ios/v1@main
+        with:
+          xcode-version: '27.0'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      # The example's setup script, which the test runs, needs the example's xcodeproj gem.
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+          working-directory: example
+      - run: bundle exec ../scripts/test_extension_pin_resolution.sh
+        working-directory: example
+
+  template-host:
+    name: RN ${{ matrix.rn }} ${{ matrix.integration }} ${{ matrix.frameworks }} (${{ matrix.mode }}, push ${{ matrix.push }})
+    # iOS builds run on the xcode-27 image (GitHub-hosted public preview, actions/runner-images#14404).
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # SwiftPM mode. Oldest supported React Native, as a new app starts: no push provider, no optional
+          # modules.
+          - rn: '0.88.0'
+            cli: '20.2.0'
+            integration: swiftpm
+            frameworks: none
+            mode: modules-off
+            push: none
+          - rn: '0.88.0'
+            cli: '20.2.0'
+            integration: swiftpm
+            frameworks: none
+            mode: modules-on
+            push: apn
+          # Next React Native, where SwiftPM mode is planned to become the default.
+          - rn: '0.89.0-rc.3'
+            cli: '21.0.0'
+            integration: swiftpm
+            frameworks: none
+            mode: modules-on
+            push: fcm
+          # CocoaPods, push chosen with the 7.x subspecs. Oldest React Native that works end to end on this
+          # path.
+          - rn: '0.79.7'
+            cli: '18.0.0'
+            integration: cocoapods
+            frameworks: none
+            mode: modules-off
+            push: apn
+          # React Native 0.87-0.88 move a static pod's build products and its app module map path;
+          # ios/cocoapods_swift_packages.rb takes our pods out of that code, so check it still does.
+          # The `fcm` subspec adds the FirebaseMessaging pod, as in 7.x, which shares one Firebase with the app's
+          # other Firebase pods.
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: static
+            mode: modules-on
+            push: fcm
+            firebase-pods: FirebaseAnalytics FirebaseCrashlytics
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: dynamic
+            mode: modules-off
+            push: fcm
+          # `fcm-core` adds no Firebase.
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: dynamic
+            mode: modules-off
+            push: fcm-core
+          - rn: '0.89.0-rc.3'
+            cli: '21.0.0'
+            integration: cocoapods
+            frameworks: none
+            mode: modules-on
+            push: none
+          # Two app targets naming different 7.x subspecs, built in one scheme: two static variants of the
+          # pod, which must keep their own build folders.
+          - rn: '0.88.1'
+            cli: '20.2.0'
+            integration: cocoapods
+            frameworks: none
+            mode: modules-off
+            push: none
+            second-app-target: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Xcode
+        uses: customerio/mobile-ci-tools/github-actions/ios/setup-ios/v1@main
+        with:
+          xcode-version: '27.0'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The template's Gemfile brings CocoaPods, which `spm add --deintegrate` and the CocoaPods jobs run.
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: '3.4'
+
+      - name: Cache React Native's prebuilt iOS frameworks
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-rn-spm-artifacts-${{ matrix.rn }}
+
+      - name: Build template host
+        env:
+          RN_VERSION: ${{ matrix.rn }}
+          RN_CLI_VERSION: ${{ matrix.cli }}
+          CIO_HOST_PARENT: ${{ runner.temp }}/ios-host
+          CIO_IOS_INTEGRATION: ${{ matrix.integration }}
+          CIO_USE_FRAMEWORKS: ${{ matrix.frameworks }}
+          CIO_PUSH_PROVIDER: ${{ matrix.push }}
+          CIO_FIREBASE_PODS: ${{ matrix.firebase-pods || '' }}
+          CIO_SECOND_APP_TARGET: ${{ matrix.second-app-target || '0' }}
+        run: scripts/build-ios-template-host.sh ${{ matrix.mode }}

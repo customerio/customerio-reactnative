@@ -1,5 +1,6 @@
 #import "RCTNotificationInboxBellNative.h"
-#import "ReactNotificationInboxBellView.h"
+
+#import <CustomerIOReactNativeBridge/CustomerIOReactNativeBridge.h>
 
 #import <React/RCTConversions.h>
 #import <React/RCTFabricComponentsPlugins.h>
@@ -13,7 +14,7 @@ using namespace facebook::react;
 
 /// New-architecture React Native view hosting the SwiftUI NotificationInboxBell.
 @interface RCTNotificationInboxBellNative () <RCTNotificationInboxBellNativeViewProtocol>
-@property(nonatomic, strong) id bridge;
+@property(nonatomic, strong) id<CIORNInboxBellViewBridge> bridge;
 @end
 
 @implementation RCTNotificationInboxBellNative
@@ -35,6 +36,8 @@ using namespace facebook::react;
     // stays empty rather than crashing — every method below therefore tolerates a nil bridge.
     if (@available(iOS 16.0, *)) {
       Class bridgeClass = NSClassFromString(@"ReactNotificationInboxBellView");
+      NSAssert(bridgeClass == nil || [bridgeClass conformsToProtocol:@protocol(CIORNInboxBellViewBridge)],
+               @"ReactNotificationInboxBellView does not conform to CIORNInboxBellViewBridge");
       if (bridgeClass) {
         self.bridge = [[bridgeClass alloc] initWithContainerView:self];
         [self assertBridgeAvailable:@"creating ReactNotificationInboxBellView bridge instance"];

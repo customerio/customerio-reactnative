@@ -3,7 +3,7 @@
 # This script sets up a fresh local dev environment for the example apps.
 #
 # If invoked while an existing setup exists, it will wipe out all
-# installed node modules and pods, and re-install them.
+# installed node modules and generated iOS packages, and re-install them.
 
 # Use script: ./scripts/sample-apps-init.sh
 
@@ -65,24 +65,25 @@ install_node_modules() {
   echo "✅ example apps node dependencies installed"
 }
 
-install_cocoapods_gem() {
+install_ruby_gems() {
   cd "$EXAMPLES_DIR"
   bundle install
-  echo "✅ cocoapods and its dependencies installed"
+  echo "✅ Ruby gems installed"
 }
 
-install_ios_pods() {
+install_ios_swift_packages() {
   cd "$EXAMPLES_DIR"
-  echo "Executing PUSH_PROVIDER=$PUSH_PROVIDER bundle exec pod install"
-  PUSH_PROVIDER=$PUSH_PROVIDER bundle exec pod install --project-directory=ios
-  echo "✅ Pods installed for iOS with the needed dependencies for the PUSH_PROVIDER push provider"
+  echo "Preparing ios/SampleApp.xcodeproj for $PUSH_PROVIDER"
+  bundle exec ruby scripts/setup_ios_project.rb "$PUSH_PROVIDER" --fresh
+  npm run spm:ios
+  echo "✅ Swift packages generated for the $PUSH_PROVIDER push provider"
 }
 
 setup_ios_project_if_needed() {
   echo "Setting up the iOS example app project"
   cd "$EXAMPLES_DIR"
-  install_cocoapods_gem
-  install_ios_pods
+  install_ruby_gems
+  install_ios_swift_packages
   set_env_files_if_not_exists "Env.swift" "ios/NotificationServiceExtension"
   echo "✅ iOS example app project is ready"
 }

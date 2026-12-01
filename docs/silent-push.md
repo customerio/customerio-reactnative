@@ -84,8 +84,9 @@ off with the first push that finds none, and `remove()` turns it off right away.
 force-quit.
 
 Apps using Firebase Cloud Messaging with Firebase's app delegate proxy on (the default) need GoogleUtilities
-8.1.5 or later, or no background notification reaches `CioAppDelegateWrapper`. Run `pod update GoogleUtilities`,
-or set `FirebaseAppDelegateProxyEnabled` to `NO` in `Info.plist`.
+8.1.5 or later, or no background notification reaches `CioAppDelegateWrapper`. Run `pod update GoogleUtilities`
+when Firebase comes from pods, or update the packages in Xcode (**File > Packages > Update to Latest Package
+Versions**) when it comes from Swift packages; or set `FirebaseAppDelegateProxyEnabled` to `NO` in `Info.plist`.
 
 If your app delegate isn't wrapped with `CioAppDelegateWrapper`, forward background notifications yourself:
 

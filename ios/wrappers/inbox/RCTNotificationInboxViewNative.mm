@@ -1,5 +1,6 @@
 #import "RCTNotificationInboxViewNative.h"
-#import "ReactNotificationInboxView.h"
+
+#import <CustomerIOReactNativeBridge/CustomerIOReactNativeBridge.h>
 
 #import <React/RCTConversions.h>
 #import <React/RCTFabricComponentsPlugins.h>
@@ -14,7 +15,7 @@ using namespace facebook::react;
 /// New-architecture React Native view hosting the SwiftUI NotificationInboxView (message list).
 /// This view emits no events; message actions flow through the existing global InboxEventListener.
 @interface RCTNotificationInboxViewNative () <RCTNotificationInboxViewNativeViewProtocol>
-@property(nonatomic, strong) id bridge;
+@property(nonatomic, strong) id<CIORNInboxHostViewBridge> bridge;
 @end
 
 @implementation RCTNotificationInboxViewNative
@@ -32,10 +33,11 @@ using namespace facebook::react;
     _props = NotificationInboxViewNativeShadowNode::defaultSharedProps();
 
     Class bridgeClass = NSClassFromString(@"ReactNotificationInboxView");
+    NSAssert(bridgeClass == nil || [bridgeClass conformsToProtocol:@protocol(CIORNInboxHostViewBridge)],
+             @"ReactNotificationInboxView does not conform to CIORNInboxHostViewBridge");
     if (bridgeClass) {
       self.bridge = [[bridgeClass alloc] initWithContainerView:self];
       [self assertBridgeAvailable:@"creating ReactNotificationInboxView bridge instance"];
-      [self.bridge setEventEmitter:self];
     }
   }
   return self;

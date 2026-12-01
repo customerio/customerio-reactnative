@@ -6,6 +6,7 @@ import CioLiveActivities
 import CioLiveActivities_Attributes
 import CioLiveActivities_Templates
 import Foundation
+import React
 import UIKit
 
 @objc(NativeCustomerIOLiveActivities)

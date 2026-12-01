@@ -1,14 +1,17 @@
 import CioMessagingInApp
+#if canImport(CustomerIOReactNativeBridge)
+// A separate module in SwiftPM mode; under CocoaPods the protocols come from this pod's own module.
+import CustomerIOReactNativeBridge
+#endif
 import Foundation
 import UIKit
 
 /// React Native wrapper for inline message display with content view lifecycle management.
 ///
-/// This Swift class provides the actual functionality while allowing Objective-C/C++ files to
-/// import only the header for compile-time safety across different linking configurations.
-/// Methods are called dynamically from Objective-C using runtime resolution.
+/// `RCTInlineMessageNative` finds this class by name and calls it through
+/// `CIORNInlineMessageViewBridge`, which keeps the two sides' method signatures in step.
 @objc(ReactInlineMessageView)
-class ReactInlineMessageView: NSObject {
+final class ReactInlineMessageView: NSObject, CIORNInlineMessageViewBridge {
     private weak var eventEmitter: AnyObject?
     private let contentView: InlineMessageBridgeView = .init()
 
@@ -19,7 +22,7 @@ class ReactInlineMessageView: NSObject {
     }
 
     @objc
-    func setEventEmitter(_ eventEmitter: AnyObject?) {
+    func setEventEmitter(_ eventEmitter: NSObject?) {
         self.eventEmitter = eventEmitter
     }
 
