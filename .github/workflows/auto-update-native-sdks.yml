@@ -69,13 +69,6 @@ jobs:
             echo "⚠️  Cannot access customerio-android releases - will use fallback"
           }
           
-          # Test PR creation permissions (dry run)
-          echo "Testing PR creation permissions..."
-          gh api repos/${{ github.repository }}/pulls --method GET --jq 'length' || {
-            echo "❌ Cannot access PR endpoint"
-            exit 1
-          }
-          
           echo "✅ GitHub permissions verified successfully"
 
       - name: Get current SDK versions
@@ -187,30 +180,18 @@ jobs:
     needs: check-updates
     if: needs.check-updates.outputs.any_updates == 'true'
     runs-on: ubuntu-latest
-    # GITHUB_TOKEN only reads here. The push and the PR use the GitHub App token below, which can also write to
+    # GITHUB_TOKEN reads and opens the PR. The pushes use the GitHub App token below, which can also write to
     # main, so this job runs no dependency code (no npm install): the PR's own CI runs the checks.
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
 
     steps:
-      # GitHub starts no workflow runs for pushes and PRs made with GITHUB_TOKEN, so the update PR
-      # would get none of its CI. A GitHub App's token does trigger them.
-      - name: Generate token
-        id: generate_token
-        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
-        with:
-          client-id: ${{ secrets.CIO_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CIO_APP_SECRET }}
-          permission-contents: write
-          permission-pull-requests: write
-
-      # The checkout keeps the App token as the git credential, so `git push` below uses it.
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ steps.generate_token.outputs.token }}
+          persist-credentials: false
 
       - name: Check for existing PR
         id: check_existing_pr
@@ -221,11 +202,12 @@ jobs:
           echo "🔍 Checking for existing PRs with same SDK versions..."
           echo "Expected title: $EXPECTED_TITLE"
           
-          # Check for existing open PRs with the exact title only
-          # This prevents false positives from substring matching (e.g., "1.0" matching "1.0.1")
-          EXISTING_PR=$(gh pr list --state=open --json number,title | \
-            jq -r --arg title "$EXPECTED_TITLE" \
-            '.[] | select(.title == $title) | .number' | head -1)
+          # Whole titles, not substrings ("1.0" would match "1.0.1"), compared without the `type:` prefix so an
+          # update PR whose release type changed (by hand, or from before this workflow used `fix:`) still counts.
+          EXISTING_PR=$(gh pr list --base main --state=open --limit 100 --json number,title | \
+            jq -r --arg title "$EXPECTED_TITLE" '
+              def subject: sub("^[a-z]+(\\([^)]*\\))?!?: *"; "");
+              .[] | select((.title | subject) == ($title | subject)) | .number' | head -1)
           
           if [[ -n "$EXISTING_PR" ]]; then
             echo "⚠️  Found existing PR #$EXISTING_PR for the same SDK versions"
@@ -407,20 +389,38 @@ jobs:
           git add package.json android/gradle.properties
           git commit -m "$PR_TITLE"
 
+      # The App can push but can't open PRs, so its token only pushes.
+      - name: Generate token
+        id: generate_token
+        if: steps.check_existing_pr.outputs.should_skip != 'true'
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
+        with:
+          client-id: ${{ secrets.CIO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIO_APP_SECRET }}
+          permission-contents: write
+
       - name: Push branch and create PR
         if: steps.check_existing_pr.outputs.should_skip != 'true'
         env:
-          GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
+          APP_TOKEN: ${{ steps.generate_token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TITLE: ${{ needs.check-updates.outputs.pr_title }}
         run: |
-          git push origin "$branch_name"
+          # After setup-git, git pushes with whatever GH_TOKEN holds, so each push sets it to the App token.
+          # gh pr create uses the step's GITHUB_TOKEN.
+          gh auth setup-git
+          GH_TOKEN="$APP_TOKEN" git push origin "$branch_name"
           
-          # Create PR
           gh pr create \
             --title "$PR_TITLE" \
             --body-file "$RUNNER_TEMP/pr-body.md" \
             --base main \
             --head "$branch_name"
+          
+          # The runs for a PR opened with GITHUB_TOKEN wait for someone to approve them. A push from the App
+          # is a `synchronize` event that runs the PR's checks without approval.
+          git commit --allow-empty -m "ci: run checks"
+          GH_TOKEN="$APP_TOKEN" git push origin "$branch_name"
           
           echo "✅ Pull request created successfully!"
 
