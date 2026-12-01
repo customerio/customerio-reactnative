@@ -76,6 +76,8 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   def setup
     @dir = Dir.mktmpdir
+    # React Native's use_react_native! exports it; a value from the shell mustn't reach these tests.
+    @react_native_path = ENV.delete('REACT_NATIVE_PATH')
     registrations.clear
     %i[$customerio_location_enabled $customerio_geofence_enabled $customerio_live_activities_enabled
        $customerio_push_provider].each do |name|
@@ -85,6 +87,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   def teardown
     FileUtils.rm_rf(@dir)
+    ENV['REACT_NATIVE_PATH'] = @react_native_path
   end
 
   def registrations
@@ -200,6 +203,57 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     skip "evaluating the podspec needs CocoaPods: #{output.lines.first}" if output.include?('cannot load such file -- cocoapods')
     assert status.success?, output
     JSON.parse(output.lines.last)
+  end
+
+  # React Native version
+
+  # Writes <app>/node_modules/react-native/package.json with this version and returns that folder.
+  def react_native(version)
+    folder = File.join(@dir, 'node_modules', 'react-native')
+    FileUtils.mkdir_p(folder)
+    File.write(File.join(folder, 'package.json'), JSON.generate(name: 'react-native', version: version))
+    folder
+  end
+
+  def sdk_install
+    installer([pod_target('customerio-reactnative')], nil)
+  end
+
+  # Older React Native exports the path as the Podfile gave it, relative to the Podfile's folder.
+  def test_refuses_react_native_before_0_79
+    react_native('0.78.3')
+    error = assert_raises(Pod::Informative) do
+      CustomerIO::SwiftPackages.refuse_unsupported_react_native!(sdk_install, '../node_modules/react-native',
+                                                                 File.join(@dir, 'ios'))
+    end
+    assert_match(/needs React Native 0\.79 or later on iOS, and this app has React Native 0\.78\.3\./, error.message)
+  end
+
+  # Release candidates and nightlies of 0.79 and later pass, as npm's peer ranges wouldn't let them.
+  def test_accepts_react_native_0_79_and_later_including_prereleases
+    %w[0.79.0-rc.3 0.79.7 0.88.0 0.90.0-nightly-20261120-0123abcdef 1000.0.0].each do |version|
+      CustomerIO::SwiftPackages.refuse_unsupported_react_native!(sdk_install, react_native(version))
+    end
+  end
+
+  # A Notification Service Extension's rich push pod doesn't need React Native, and a Podfile that doesn't call
+  # use_react_native! exports no path.
+  def test_an_install_without_the_sdk_pod_or_react_native_isnt_checked
+    folder = react_native('0.78.3')
+    extension = installer([pod_target('customerio-reactnative-richpush', pod_name: 'customerio-reactnative-richpush')], nil)
+    CustomerIO::SwiftPackages.refuse_unsupported_react_native!(extension, folder)
+    CustomerIO::SwiftPackages.refuse_unsupported_react_native!(sdk_install, nil)
+  end
+
+  # React Native's autolinking evaluates the podspec before use_react_native! exports the path, so the install hook
+  # checks, before CocoaPods' own target checks.
+  def test_the_installer_hook_refuses_react_native_before_0_79
+    ENV['REACT_NATIVE_PATH'] = react_native('0.77.3')
+    install = FakeInstaller.new([pod_target('customerio-reactnative')])
+    install.singleton_class.prepend(CustomerIO::SwiftPackages::InstallerHook)
+    error = assert_raises(Pod::Informative) { install.send(:validate_targets) }
+    assert_match(/this app has React Native 0\.77\.3/, error.message)
+    assert_nil install.validated
   end
 
   # The two podspecs can load the module through different paths (pnpm: the real path and node_modules' symlink), which
@@ -634,6 +688,66 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     install.singleton_class.prepend(CustomerIO::SwiftPackages::InstallerHook)
     install.send(:run_podfile_post_install_hooks)
     assert_equal 2, target.package_product_dependencies.size
+  end
+
+  # Registers a pod in a child process whose CocoaPods installer has only the given private steps, with or without
+  # React Native's SPMManager, and returns the hooked classes or the install's error.
+  def register_with(installer_steps:, spm_manager:)
+    script = <<~RUBY
+      module Pod
+        VERSION = '1.99.0'
+        class Informative < StandardError; end
+        class Installer
+          private
+
+          #{installer_steps.map { |step| "def #{step}; end" }.join("\n")}
+        end
+      end
+      #{'class SPMManager; end' if spm_manager}
+      load ARGV[0]
+      begin
+        CustomerIO::SwiftPackages.register('customerio-reactnative-richpush', version: '5.4.0', products: [])
+        hooked = [Pod::Installer, (SPMManager if defined?(SPMManager))].compact.select do |klass|
+          klass.ancestors.any? { |mod| mod.name.to_s.start_with?('CustomerIO::') }
+        end
+        puts "hooked: \#{hooked.join(',')}"
+      rescue Pod::Informative => e
+        puts e.message
+      end
+    RUBY
+    output, status = Open3.capture2e(RbConfig.ruby, '-e', script, File.join(REPO_ROOT, 'ios', 'cocoapods_swift_packages.rb'))
+    assert status.success?, output
+    output.strip
+  end
+
+  def test_cocoapods_with_its_installer_steps_gets_the_hook
+    assert_equal 'hooked: Pod::Installer',
+                 register_with(installer_steps: %i[validate_targets run_podfile_post_install_hooks], spm_manager: false)
+  end
+
+  def test_without_the_installer_steps_react_natives_spm_manager_keeps_the_install_going
+    assert_equal 'hooked: SPMManager', register_with(installer_steps: [], spm_manager: true)
+  end
+
+  # Neither hook would add customerio-ios, so the app would only fail to build later.
+  def test_pod_install_stops_when_neither_hook_can_run
+    steps = { validate_targets: :run_podfile_post_install_hooks, run_podfile_post_install_hooks: :validate_targets }
+    steps.each do |present, missing|
+      output = register_with(installer_steps: [present], spm_manager: false)
+      assert_match(/with CocoaPods 1\.99\.0: its installer has no `#{missing}` step/, output)
+      assert_match(/Use CocoaPods 1\.13 to 1\.17/, output)
+    end
+  end
+
+  # Without CocoaPods' installer steps, React Native's post_install is the only hook, and it checks too.
+  def test_react_natives_hook_refuses_react_native_before_0_79
+    ENV['REACT_NATIVE_PATH'] = react_native('0.78.3')
+    manager = FakeSPMManager.new
+    manager.singleton_class.prepend(CustomerIO::SwiftPackages::SPMManagerHook)
+    error = assert_raises(Pod::Informative) do
+      manager.apply_on_post_install(installer([pod_target('customerio-reactnative')], project))
+    end
+    assert_match(/this app has React Native 0\.78\.3/, error.message)
   end
 
   def test_the_hook_takes_our_pods_out_of_react_natives_list
