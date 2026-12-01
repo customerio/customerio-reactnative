@@ -13,6 +13,11 @@ on:
         description: 'Specific Android SDK version to update to (optional)'  
         required: false
 
+# A scheduled and a manual run at once would both pass the duplicate-PR check and open the same update.
+concurrency:
+  group: auto-update-native-sdks
+  cancel-in-progress: false
+
 jobs:
   check-updates:
     runs-on: ubuntu-latest
@@ -27,7 +32,8 @@ jobs:
       latest_android: ${{ steps.check_releases.outputs.latest_android }}
       ios_needs_update: ${{ steps.check_releases.outputs.ios_needs_update }}
       android_needs_update: ${{ steps.check_releases.outputs.android_needs_update }}
-    
+      pr_title: ${{ steps.check_releases.outputs.pr_title }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -91,6 +97,8 @@ jobs:
         id: check_releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_IOS: ${{ github.event.inputs.ios_version }}
+          INPUT_ANDROID: ${{ github.event.inputs.android_version }}
         run: |
           echo "🔍 Checking for latest SDK releases..."
           
@@ -102,12 +110,18 @@ jobs:
           
           CURRENT_IOS="${{ steps.current_versions.outputs.current_ios }}"
           CURRENT_ANDROID="${{ steps.current_versions.outputs.current_android }}"
-          INPUT_IOS="${{ github.event.inputs.ios_version }}"
-          INPUT_ANDROID="${{ github.event.inputs.android_version }}"
           
           # Get latest versions
           LATEST_IOS="${INPUT_IOS:-$(get_latest_release 'customerio/customerio-ios')}"
           LATEST_ANDROID="${INPUT_ANDROID:-$(get_latest_release 'customerio/customerio-android')}"
+
+          # These versions end up in the update job's scripts, which hold a token that can write to main.
+          for version in "$LATEST_IOS" "$LATEST_ANDROID"; do
+            if [[ -n "$version" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::'$version' isn't a version such as 5.4.1."
+              exit 1
+            fi
+          done
 
           # A native major needs a hand-written wrapper major (new pins, Firebase wrapper, minimums), so
           # only a manual run that names the version can cross one.
@@ -131,8 +145,26 @@ jobs:
           if [[ -n "$LATEST_ANDROID" && "$LATEST_ANDROID" != "$CURRENT_ANDROID" ]]; then
             ANDROID_NEEDS_UPDATE="true"
           fi
-          
+
+          # semantic-release publishes a patch release for `fix:` and nothing for `chore:`. A native
+          # major (a manual run only) also needs hand-written wrapper changes and a breaking-change
+          # title, so its PR stays `chore:` and merging it as generated releases nothing.
+          TYPE="fix"
+          if [[ "$IOS_NEEDS_UPDATE" == "true" && "${LATEST_IOS%%.*}" != "${CURRENT_IOS%%.*}" ]] ||
+             [[ "$ANDROID_NEEDS_UPDATE" == "true" && "${LATEST_ANDROID%%.*}" != "${CURRENT_ANDROID%%.*}" ]]; then
+            TYPE="chore"
+          fi
+          PR_TITLE=""
+          if [[ "$IOS_NEEDS_UPDATE" == "true" && "$ANDROID_NEEDS_UPDATE" == "true" ]]; then
+            PR_TITLE="$TYPE: update Customer.io native SDKs (iOS $LATEST_IOS, Android $LATEST_ANDROID)"
+          elif [[ "$IOS_NEEDS_UPDATE" == "true" ]]; then
+            PR_TITLE="$TYPE: update Customer.io iOS SDK to $LATEST_IOS"
+          elif [[ "$ANDROID_NEEDS_UPDATE" == "true" ]]; then
+            PR_TITLE="$TYPE: update Customer.io Android SDK to $LATEST_ANDROID"
+          fi
+
           # Set outputs
+          echo "pr_title=$PR_TITLE" >> $GITHUB_OUTPUT
           echo "latest_ios=${LATEST_IOS:-$CURRENT_IOS}" >> $GITHUB_OUTPUT
           echo "latest_android=${LATEST_ANDROID:-$CURRENT_ANDROID}" >> $GITHUB_OUTPUT
           echo "ios_needs_update=$IOS_NEEDS_UPDATE" >> $GITHUB_OUTPUT
@@ -155,49 +187,38 @@ jobs:
     needs: check-updates
     if: needs.check-updates.outputs.any_updates == 'true'
     runs-on: ubuntu-latest
+    # GITHUB_TOKEN only reads here. The push and the PR use the GitHub App token below, which can also write to
+    # main, so this job runs no dependency code (no npm install): the PR's own CI runs the checks.
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      actions: read
+      contents: read
+      pull-requests: read
 
     steps:
+      # GitHub starts no workflow runs for pushes and PRs made with GITHUB_TOKEN, so the update PR
+      # would get none of its CI. A GitHub App's token does trigger them.
+      - name: Generate token
+        id: generate_token
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
+        with:
+          client-id: ${{ secrets.CIO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CIO_APP_SECRET }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The checkout keeps the App token as the git credential, so `git push` below uses it.
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'npm'
+          token: ${{ steps.generate_token.outputs.token }}
 
       - name: Check for existing PR
         id: check_existing_pr
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_TITLE: ${{ needs.check-updates.outputs.pr_title }}
         run: |
           echo "🔍 Checking for existing PRs with same SDK versions..."
-          
-          # Generate the exact title that would be created and search for existing PRs
-          IOS_UPDATED="${{ needs.check-updates.outputs.ios_needs_update }}"
-          ANDROID_UPDATED="${{ needs.check-updates.outputs.android_needs_update }}"
-          IOS_VERSION="${{ needs.check-updates.outputs.latest_ios }}"
-          ANDROID_VERSION="${{ needs.check-updates.outputs.latest_android }}"
-          
-          # Generate the expected title using the same logic as the PR creation step
-          if [[ "$IOS_UPDATED" == "true" && "$ANDROID_UPDATED" == "true" ]]; then
-            EXPECTED_TITLE="chore: update Customer.io native SDKs (iOS $IOS_VERSION, Android $ANDROID_VERSION)"
-          elif [[ "$IOS_UPDATED" == "true" ]]; then
-            EXPECTED_TITLE="chore: update Customer.io iOS SDK to $IOS_VERSION"
-          elif [[ "$ANDROID_UPDATED" == "true" ]]; then
-            EXPECTED_TITLE="chore: update Customer.io Android SDK to $ANDROID_VERSION"
-          else
-            EXPECTED_TITLE="chore: update Customer.io native SDKs"
-          fi
-          
           echo "Expected title: $EXPECTED_TITLE"
           
           # Check for existing open PRs with the exact title only
@@ -261,61 +282,23 @@ jobs:
             echo "✅ Android version updated"
           fi
 
-      - name: Install dependencies and run tests
-        if: steps.check_existing_pr.outputs.should_skip != 'true'
-        run: |
-          echo "📦 Installing dependencies..."
-          npm ci
-          
-          echo "🔍 Running TypeScript check..."
-          npm run typecheck
-          
-          echo "🔍 Running linting..."
-          npm run lint
-          
-          echo "✅ All checks completed successfully"
-
       - name: Generate PR content from release notes
         if: steps.check_existing_pr.outputs.should_skip != 'true'
-        id: generate_pr_content
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Function to get release notes using gh CLI
+          # Both SDKs tag releases with the bare version (5.4.0, not v5.4.0).
           get_release_notes() {
             local owner=$1
             local repo=$2
             local version=$3
-            
-            # Try with 'v' prefix first, then without
-            for tag in "v$version" "$version"; do
-              gh api "repos/$owner/$repo/releases/tags/$tag" 2>/dev/null && return 0
-            done
-            return 1
+            gh api "repos/$owner/$repo/releases/tags/$version" 2>/dev/null
           }
           
           # Function to extract key changes from release notes
           extract_key_changes() {
             local release_body="$1"
             echo "$release_body" | jq -r '.body' | grep -E '^[-*]\s+|^#{1,3}\s+|^[0-9]+\.\s+|^(Added|Fixed|Changed|Updated|Improved|Enhanced):' | head -5 || echo ""
-          }
-          
-          # Function to generate PR title
-          generate_title() {
-            local ios_updated=$1
-            local android_updated=$2
-            local ios_version=$3
-            local android_version=$4
-            
-            if [[ "$ios_updated" == "true" && "$android_updated" == "true" ]]; then
-              echo "chore: update Customer.io native SDKs (iOS $ios_version, Android $android_version)"
-            elif [[ "$ios_updated" == "true" ]]; then
-              echo "chore: update Customer.io iOS SDK to $ios_version"
-            elif [[ "$android_updated" == "true" ]]; then
-              echo "chore: update Customer.io Android SDK to $android_version"
-            else
-              echo "chore: update Customer.io native SDKs"
-            fi
           }
           
           # Main logic
@@ -326,9 +309,6 @@ jobs:
           IOS_UPDATED="${{ needs.check-updates.outputs.ios_needs_update }}"
           ANDROID_UPDATED="${{ needs.check-updates.outputs.android_needs_update }}"
           
-          # Generate title
-          TITLE=$(generate_title "$IOS_UPDATED" "$ANDROID_UPDATED" "$NEW_IOS" "$NEW_ANDROID")
-          
           # Generate description
           DESCRIPTION="## Summary
 
@@ -337,7 +317,7 @@ jobs:
           "
           
           if [[ "$IOS_UPDATED" == "true" ]]; then
-            IOS_RELEASE_URL="https://github.com/customerio/customerio-ios/releases/tag/v$NEW_IOS"
+            IOS_RELEASE_URL="https://github.com/customerio/customerio-ios/releases/tag/$NEW_IOS"
             DESCRIPTION+="- **iOS SDK**: $CURRENT_IOS → $NEW_IOS ([Release Notes]($IOS_RELEASE_URL))
           "
             
@@ -357,7 +337,7 @@ jobs:
           fi
           
           if [[ "$ANDROID_UPDATED" == "true" ]]; then
-            ANDROID_RELEASE_URL="https://github.com/customerio/customerio-android/releases/tag/v$NEW_ANDROID"
+            ANDROID_RELEASE_URL="https://github.com/customerio/customerio-android/releases/tag/$NEW_ANDROID"
             DESCRIPTION+="- **Android SDK**: $CURRENT_ANDROID → $NEW_ANDROID ([Release Notes]($ANDROID_RELEASE_URL))
           "
             
@@ -384,10 +364,7 @@ jobs:
 
           ## Testing
           
-          - ✅ TypeScript compilation passed
-          - ✅ ESLint checks passed
-          - ✅ Dependencies installed successfully
-          - ✅ React Native package builds successfully
+          The workflow only changed the pins. This PR's CI runs the checks and builds the sample apps.
           
           ## Files Updated
           
@@ -410,44 +387,38 @@ jobs:
           This update maintains API compatibility. The React Native wrapper uses the same public API surface, but benefits from bug fixes and improvements in the underlying native SDKs. Please test your integration thoroughly and review the release notes linked above for any specific changes that might affect your implementation.
           
           ---
-          *🤖 This PR was automatically generated and tested*"
+          *🤖 This PR was automatically generated*"
           
-          # Set outputs
-          echo "title=$TITLE" >> $GITHUB_OUTPUT
-          {
-            echo "description<<EOF"
-            echo "$DESCRIPTION"
-            echo "EOF"
-          } >> $GITHUB_OUTPUT
+          # The body holds release notes. `gh pr create` reads it from a file, so they're never pasted into a
+          # script as an expression.
+          printf '%s\n' "$DESCRIPTION" > "$RUNNER_TEMP/pr-body.md"
           
           echo "📝 Generated PR content:"
-          echo "Title: $TITLE"
+          cat "$RUNNER_TEMP/pr-body.md"
 
       - name: Commit changes
         if: steps.check_existing_pr.outputs.should_skip != 'true'
+        env:
+          PR_TITLE: ${{ needs.check-updates.outputs.pr_title }}
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           
-          git add .
-          git commit -m "chore: update Customer.io native SDK versions
-
-          - iOS: ${{ needs.check-updates.outputs.current_ios }} → ${{ needs.check-updates.outputs.latest_ios }}
-          - Android: ${{ needs.check-updates.outputs.current_android }} → ${{ needs.check-updates.outputs.latest_android }}
-          
-          🤖 Automated update with compilation verification"
+          git add package.json android/gradle.properties
+          git commit -m "$PR_TITLE"
 
       - name: Push branch and create PR
         if: steps.check_existing_pr.outputs.should_skip != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
+          PR_TITLE: ${{ needs.check-updates.outputs.pr_title }}
         run: |
           git push origin "$branch_name"
           
           # Create PR
           gh pr create \
-            --title "${{ steps.generate_pr_content.outputs.title }}" \
-            --body "${{ steps.generate_pr_content.outputs.description }}" \
+            --title "$PR_TITLE" \
+            --body-file "$RUNNER_TEMP/pr-body.md" \
             --base main \
             --head "$branch_name"
           
@@ -483,12 +454,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           
           if [[ "${{ steps.check_existing_pr.outputs.should_skip }}" != "true" ]]; then
-            echo "### Verification:" >> $GITHUB_STEP_SUMMARY
-            echo "- ✅ TypeScript compilation passed" >> $GITHUB_STEP_SUMMARY
-            echo "- ✅ ESLint checks passed" >> $GITHUB_STEP_SUMMARY
-            echo "- ✅ Dependencies installed successfully" >> $GITHUB_STEP_SUMMARY
-            echo "- ✅ Sample app builds will be tested after PR creation" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
             echo "**Branch created**: \`$branch_name\`" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "ℹ️ Sample app builds will automatically run on the created PR" >> $GITHUB_STEP_SUMMARY
