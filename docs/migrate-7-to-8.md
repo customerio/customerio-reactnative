@@ -113,7 +113,9 @@ names in `node_modules/customerio-reactnative/package.json`, to the targets that
 
 It works without `use_frameworks!` and with static or dynamic frameworks (Firebase's pods need frameworks,
 below). Keep building the
-`.xcworkspace`. If your Podfile requires the 7.x deployment-target helper
+`.xcworkspace`. Building `ios/Pods/Pods.xcodeproj` on its own, as some scripts and pod-prebuilding tools do, fails
+with `Packages are not supported when using legacy build locations`, because the Pods project now has a Swift
+package. If your Podfile requires the 7.x deployment-target helper
 (`ios/cocoapods_deployment_target.rb`), it keeps working; see the
 [deployment-target guide](cocoapods-deployment-target-normalization.md).
 
@@ -275,6 +277,17 @@ last sync at all, so run `spm update` in that case.
 - Build with `-project ios/YourApp.xcodeproj` instead of `-workspace`.
 - Optionally cache `~/Library/Caches/ReactNative/spm-artifacts`, where React Native downloads its
   prebuilt frameworks.
+
+## If you commit `Package.resolved`
+
+Xcode records the Swift package versions it resolved in `Package.resolved`, under `xcshareddata/swiftpm` in
+`ios/YourApp.xcworkspace` (in Swift Package Manager mode, in `ios/YourApp.xcodeproj/project.xcworkspace`).
+`pod install` doesn't update it. After this upgrade, and after every later update of this package that changes
+`cioNativeiOSSdkVersion`, resolve once and commit the updated file: build in Xcode, or run
+`xcodebuild -resolvePackageDependencies -workspace ios/YourApp.xcworkspace -scheme YourApp`
+(`-project ios/YourApp.xcodeproj` in Swift Package Manager mode). Otherwise a CI build with
+`-onlyUsePackageVersionsFromResolvedFile` or `-disableAutomaticPackageResolution` fails with
+`an out-of-date resolved file was detected`.
 
 ## Troubleshooting
 

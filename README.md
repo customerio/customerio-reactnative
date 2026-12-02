@@ -201,7 +201,7 @@ useEffect(() => {
     cdpApiKey: 'your-cdp-api-key', // Required
     migrationSiteId: 'your-site-id', // Optional, for migrating from older SDKs
     region: CioRegion.US, // Or CioRegion.EU
-    logLevel: CioLogLevel.debug,
+    logLevel: CioLogLevel.Debug,
     trackApplicationLifecycleEvents: true,
     inApp: {
       siteId: 'your-site-id', // Optional with a pk_ key
