@@ -19,7 +19,7 @@
     },
     "./package.json": "./package.json"
   },
-  "cioNativeiOSSdkVersion": "= 5.4.1",
+  "cioNativeiOSSdkVersion": "= 5.4.3",
   "files": [
     "src",
     "lib",
