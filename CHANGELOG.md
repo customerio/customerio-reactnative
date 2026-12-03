@@ -1,3 +1,9 @@
+## [8.0.2](https://github.com/customerio/customerio-reactnative/compare/8.0.1...8.0.2) (2026-12-03)
+
+### Bug Fixes
+
+* update Customer.io iOS SDK to 5.4.3 ([#717](https://github.com/customerio/customerio-reactnative/issues/717)) ([464c693](https://github.com/customerio/customerio-reactnative/commit/464c6932737ae43c4dcfb596314608c3c9ce09a3))
+
 ## [8.0.1](https://github.com/customerio/customerio-reactnative/compare/8.0.0...8.0.1) (2026-12-01)
 
 ### Bug Fixes
