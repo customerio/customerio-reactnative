@@ -252,12 +252,41 @@ finish_maestro_watchdog() {
   fi
 }
 
+# XCTest reads an app's state (XCUIApplication.state) from the simulator's testmanagerd, which
+# follows apps through RunningBoard. Each Maestro call starts a new XCTest session, but they all
+# share one testmanagerd for the whole run. In two scheduled runs RunningBoard's updates stopped
+# reaching it (SpringBoard's kept arriving) and stayed stopped across sessions: the app was on
+# screen, Maestro found no foreground app ("No foreground app found returning springboard app
+# hierarchy"), and the next prepare flow's 60s wait failed. So stop testmanagerd before each call;
+# launchd starts a fresh one when the new driver connects.
+restart_test_manager() {
+  local label="$1"
+  local pid
+
+  pid="$(xcrun simctl spawn "$device_id" launchctl list | awk '$3 == "com.apple.testmanagerd" { print $1; exit }' || true)"
+  if [[ -z "$pid" ]]; then
+    # No row at all: a runtime that renamed the service would leave this fix doing nothing.
+    echo "::warning::com.apple.testmanagerd is not in the simulator's launchctl list before $label; not restarted"
+    return 0
+  fi
+  if [[ "$pid" == "-" ]]; then
+    echo "testmanagerd not running before $label; launchd starts it on demand"
+    return 0
+  fi
+  if xcrun simctl spawn "$device_id" launchctl stop com.apple.testmanagerd; then
+    echo "Stopped testmanagerd (pid $pid) before $label"
+  else
+    echo "::warning::could not stop testmanagerd (pid $pid) before $label; Maestro reuses it"
+  fi
+}
+
 # Runs Maestro under the watchdog; label names the phase in the timeout error.
 run_maestro() {
   local label="$1"
   local status=0
   shift
 
+  restart_test_manager "$label"
   maestro "$@" &
   flow_pid=$!
   start_maestro_watchdog "$flow_pid" "$label"
@@ -287,6 +316,7 @@ run_notification_flow() {
   fi
 
   flow_log="$(mktemp "${TMPDIR:-/tmp}/cio-rn-maestro-flow.XXXXXX")"
+  restart_test_manager "$current_phase $flow_name"
   maestro "${maestro_args[@]}" > >(tee "$flow_log") 2>&1 &
   flow_pid=$!
   start_maestro_watchdog "$flow_pid" "$current_phase $flow_name"
