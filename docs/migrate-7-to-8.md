@@ -55,7 +55,7 @@ package.
 |---|---|
 | none, or `nopush` | MessagingPush, with no push provider. |
 | `apn` | MessagingPushAPN. |
-| `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x, so it shares one Firebase with your app's other Firebase pods. Firebase stopped publishing pods after 12.19.0, so this stays on Firebase 12; to move to Firebase 13, follow [Moving iOS FCM to Firebase 13](move-fcm-to-firebase-13.md). With React Native Firebase, use `fcm-core` (A4). |
+| `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x, so it shares one Firebase with your app's other Firebase pods. FirebaseMessaging's last pod is 12.19.0, so this stays on Firebase 12; to move to Firebase 13, follow [Moving iOS FCM to Firebase 13](move-fcm-to-firebase-13.md). With React Native Firebase, use `fcm-core` (A4). |
 | `fcm-core` | MessagingPushFCM, with your app's own FirebaseMessaging: from Firebase's Swift package on the app target (Firebase 13 and later), React Native Firebase, or your own Firebase pods. |
 | `location`, `geofence`, `liveactivities` | That module (geofence turns on location as well). |
 
@@ -149,8 +149,9 @@ CocoaPods setups, and with 27.2.0 in its default:
 - **Its default, Firebase from Swift packages**: needs React Native Firebase 26.3.3 or later (26.1 to 26.3.2
   fail after `pod install` without this SDK too) and `use_frameworks! :linkage => :dynamic`, as React Native
   Firebase requires.
-- **Firebase from pods**: `$RNFirebaseDisableSPM = true` (and `$RNFirebaseAsStaticFramework = true`) at the top
-  of the Podfile, with `use_frameworks! :linkage => :static`. With Xcode 27.2, add the deployment-target helper
+- **Firebase from pods**, React Native Firebase 26 only (27 stops `pod install` with this flag):
+  `$RNFirebaseDisableSPM = true` (and `$RNFirebaseAsStaticFramework = true`) at the top of the Podfile, with
+  `use_frameworks! :linkage => :static`. With Xcode 27.2, add the deployment-target helper
   ([guide](cocoapods-deployment-target-normalization.md)): PromisesObjC, a pod Firebase depends on, targets iOS 9.
 
 In the AppDelegate, call `FirebaseApp.configure()` before `MessagingPushFCM.initialize`, importing

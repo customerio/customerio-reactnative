@@ -79,7 +79,7 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    | none, or `nopush` | MessagingPush, with no push provider |
    | `apn` | MessagingPushAPN |
    | `fcm-core` | MessagingPushFCM, with FirebaseMessaging from your app (step 5) |
-   | `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x. Firebase stopped publishing pods after 12.19.0, so this stays on Firebase 12 |
+   | `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x. FirebaseMessaging's last pod is 12.19.0, so this stays on Firebase 12 |
    | `location`, `geofence`, `liveactivities` | that module (geofence turns on location as well) |
 
    APN and FCM can't be combined. Or set the same choices as globals at the top of `ios/Podfile`, before any
@@ -125,7 +125,7 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    already on `fcm`.
 
    The `fcm` subspec keeps installing Firebase as pods, as in 7.x, shared with the app's other Firebase pods.
-   Firebase stopped publishing pods after 12.19.0, so it stays on Firebase 12. Firebase's pods need
+   FirebaseMessaging's last pod is 12.19.0, so it stays on Firebase 12. Firebase's pods need
    `use_frameworks!` and, with Xcode 27, the
    [deployment-target helper](docs/cocoapods-deployment-target-normalization.md).
 
@@ -303,8 +303,9 @@ move off it, see [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md
 
 Apps with React Native Firebase install with CocoaPods and use the `fcm-core` subspec, as in 7.x: React Native
 Firebase supplies FirebaseMessaging. Its default (Firebase from Swift packages) needs React Native Firebase 26.3.3 or
-later and `use_frameworks! :linkage => :dynamic`; with `$RNFirebaseDisableSPM = true` (Firebase from pods), use
-static frameworks. Tested with React Native Firebase 26.4.2 (both) and 27.2.0 (its default); the
+later and `use_frameworks! :linkage => :dynamic`; with `$RNFirebaseDisableSPM = true` (Firebase from pods, React
+Native Firebase 26 only: 27 stops `pod install` with it), use static frameworks. Tested with React Native Firebase
+26.4.2 (both) and 27.2.0 (its default); the
 [migration guide](docs/migrate-7-to-8.md#a4-react-native-firebase) has the AppDelegate details.
 
 ---
