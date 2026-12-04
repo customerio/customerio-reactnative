@@ -1,3 +1,9 @@
+## [8.1.0](https://github.com/customerio/customerio-reactnative/compare/8.0.3...8.1.0) (2026-12-04)
+
+### Features
+
+* point iOS FCM apps to Firebase 13 through fcm-core and Firebase's Swift package ([#719](https://github.com/customerio/customerio-reactnative/issues/719)) ([03059d1](https://github.com/customerio/customerio-reactnative/commit/03059d1e6329589a6b8df9f3536fca439adea5ef))
+
 ## [8.0.3](https://github.com/customerio/customerio-reactnative/compare/8.0.2...8.0.3) (2026-12-04)
 
 ### Bug Fixes
