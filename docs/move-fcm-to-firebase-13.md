@@ -25,7 +25,9 @@ so does ML Kit), keep Firebase on pods for now and stay on `fcm`.
 
 With React Native Firebase, use `fcm-core` and let React Native Firebase supply FirebaseMessaging; don't add
 Firebase's package yourself. Firebase 13 comes with React Native Firebase 27, set up as the
-[7.x to 8.0 guide](migrate-7-to-8.md#a4-react-native-firebase) describes for its default.
+[7.x to 8.0 guide](migrate-7-to-8.md#a4-react-native-firebase) describes for its default. React Native Firebase 27
+takes Firebase only from Swift packages, so the pod check above applies to that upgrade: an app that keeps those pods
+stays on React Native Firebase 26 with Firebase from pods.
 
 ## 2. Switch
 
