@@ -337,8 +337,8 @@ for module in CioMessagingPushAPN CioMessagingPushFCM; do
     exit 1
   fi
 done
-# One copy of customerio-ios, and of Firebase when it comes as pods, across the executable and its frameworks:
-# a second would mean it came in twice (a Swift package and a pod, or two frameworks).
+# One copy of customerio-ios, and of Firebase when it comes as pods or as Firebase's package, across the executable
+# and its frameworks: a second would mean it came in twice (a Swift package and a pod, or two frameworks).
 all_binaries=("$app/$APP_NAME")
 for framework in "$app"/Frameworks/*.framework; do
   [[ -d "$framework" ]] && all_binaries+=("$framework/$(basename "$framework" .framework)")
@@ -358,6 +358,11 @@ expected_firebase=0
 [[ "$firebase_pods" == true || "$firebase_package" == true ]] && expected_firebase=1
 [[ "$firebase_copies" == "$expected_firebase" ]] ||
   { echo "error: $APP_NAME has $firebase_copies copies of Firebase, expected $expected_firebase" >&2; exit 1; }
+# Customer.io's Firebase adapter looks up FirebaseMessaging's class by name at launch, which the build never checks.
+# shellcheck disable=SC2016 # the $ in the symbol name is literal
+messaging_copies="$(copies '_OBJC_CLASS_\$_FIRMessaging$')"
+[[ "$messaging_copies" == "$expected_firebase" ]] ||
+  { echo "error: $APP_NAME has $messaging_copies copies of FirebaseMessaging, expected $expected_firebase" >&2; exit 1; }
 if [[ "$INTEGRATION" == cocoapods ]]; then
   # The rich push extension links MessagingPushAPN through customerio-reactnative-richpush, a static pod in
   # every linkage mode, so the push code is in the extension's own executable.
