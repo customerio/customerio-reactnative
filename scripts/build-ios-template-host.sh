@@ -24,6 +24,8 @@
 #                        first's (location vs liveactivities) and builds both in one scheme; use modules-off
 #   CIO_FIREBASE_PODS    cocoapods only: more Firebase pods for the app target, space-separated (for example
 #                        "FirebaseAnalytics FirebaseCrashlytics"), which must share one Firebase with `fcm`'s
+#   CIO_FIREBASE_PACKAGE cocoapods with fcm-core only: 1 adds FirebaseMessaging from Firebase's Swift package to the
+#                        app target before `pod install`, as docs/move-fcm-to-firebase-13.md tells FCM apps
 #   CIO_PACKAGE_TARBALL  install this packed SDK instead of running `npm pack` on the checkout
 #   CIO_HOST_PARENT      generate the host here and keep it, instead of in a temporary directory
 
@@ -42,6 +44,11 @@ PUSH_PROVIDER="${CIO_PUSH_PROVIDER:-none}"
 FIREBASE_PODS="${CIO_FIREBASE_PODS:-}"
 if [[ -n "$FIREBASE_PODS" && "$INTEGRATION" != cocoapods ]]; then
   echo "error: CIO_FIREBASE_PODS needs CIO_IOS_INTEGRATION=cocoapods" >&2
+  exit 2
+fi
+FIREBASE_PACKAGE="${CIO_FIREBASE_PACKAGE:-0}"
+if [[ "$FIREBASE_PACKAGE" == 1 && ( "$INTEGRATION" != cocoapods || "$PUSH_PROVIDER" != fcm-core || -n "$FIREBASE_PODS" ) ]]; then
+  echo "error: CIO_FIREBASE_PACKAGE=1 needs CIO_IOS_INTEGRATION=cocoapods, CIO_PUSH_PROVIDER=fcm-core and no CIO_FIREBASE_PODS" >&2
   exit 2
 fi
 # Firebase as pods: the `fcm` subspec's FirebaseMessaging, and any CIO_FIREBASE_PODS.
@@ -177,6 +184,25 @@ else
       text.sub!(/^(  config = use_native_modules!)/) { "#{lines}#{$1}" }
       File.write(podfile, text)' $FIREBASE_PODS
   fi
+  if [[ "$FIREBASE_PACKAGE" == 1 ]]; then
+    # What the guide tells customers to do in Xcode: Firebase's package, Up to Next Major from 13.0.0, with
+    # FirebaseMessaging on the app target. It needs neither frameworks nor the deployment-target helper.
+    bundle exec ruby -rxcodeproj -e '
+      project = Xcodeproj::Project.open(ARGV[0])
+      target = project.targets.find { |t| t.name == ARGV[1] }
+      package = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+      package.repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git"
+      package.requirement = { "kind" => "upToNextMajorVersion", "minimumVersion" => "13.0.0" }
+      project.root_object.package_references << package
+      product = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+      product.package = package
+      product.product_name = "FirebaseMessaging"
+      target.package_product_dependencies << product
+      build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+      build_file.product_ref = product
+      target.frameworks_build_phase.files << build_file
+      project.save' "ios/$APP_NAME.xcodeproj" "$APP_NAME"
+  fi
   if [[ "$firebase_pods" == true ]]; then
     # Firebase's pods include PromisesObjC, whose resource bundle targets iOS 9, which Xcode 27 rejects: what the
     # deployment-target guide tells those apps (7.4.0 needed it on Xcode 27 as well).
@@ -226,23 +252,24 @@ else
 fi
 
 # The app's own code reaches the push provider's modules, as the README's AppDelegate does: compile a call to
-# its initializer (never run; the build doesn't start the app). The `fcm` subspec also brings FirebaseMessaging.
+# its initializer (never run; the build doesn't start the app). The `fcm` subspec or Firebase's package also brings
+# FirebaseMessaging.
 if [[ "$PUSH_PROVIDER" != none ]]; then
   ruby -e '
-    provider, integration, file = ARGV
+    provider, integration, file, firebase_package = ARGV
     imports, call =
       if provider == "apn"
         [%w[CioMessagingPushAPN], "MessagingPushAPN.initialize(withConfig: MessagingPushConfigBuilder().build())"]
       else
         [%w[CioMessagingPushFCM CioFirebaseWrapper], "MessagingPushFCM.initialize(withConfig: MessagingPushConfigBuilder().build())"]
       end
-    if provider == "fcm" && integration == "cocoapods"
+    if (provider == "fcm" && integration == "cocoapods") || firebase_package == "1"
       imports += %w[FirebaseCore FirebaseMessaging]
       call = "FirebaseApp.configure()\n  #{call}"
     end
     text = imports.map { |m| "import #{m}\n" }.join + File.read(file)
     text << "\nprivate func customerIOPushProviderCompileCheck() {\n  #{call}\n}\n"
-    File.write(file, text)' "$PUSH_PROVIDER" "$INTEGRATION" "ios/$APP_NAME/AppDelegate.swift"
+    File.write(file, text)' "$PUSH_PROVIDER" "$INTEGRATION" "ios/$APP_NAME/AppDelegate.swift" "$FIREBASE_PACKAGE"
 fi
 
 echo "Building $APP_NAME (React Native $RN_VERSION, $mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE):"
@@ -331,7 +358,7 @@ firebase_copies="$(copies '_OBJC_CLASS_\$_FIRApp$')"
 sdk_copies="$(copies CioInternalCommon)"
 [[ "$sdk_copies" == 1 ]] || { echo "error: $APP_NAME has $sdk_copies copies of customerio-ios" >&2; exit 1; }
 expected_firebase=0
-[[ "$firebase_pods" == true ]] && expected_firebase=1
+[[ "$firebase_pods" == true || "$FIREBASE_PACKAGE" == 1 ]] && expected_firebase=1
 [[ "$firebase_copies" == "$expected_firebase" ]] ||
   { echo "error: $APP_NAME has $firebase_copies copies of Firebase, expected $expected_firebase" >&2; exit 1; }
 if [[ "$INTEGRATION" == cocoapods ]]; then
@@ -345,4 +372,10 @@ if [[ "$INTEGRATION" == cocoapods ]]; then
     exit 1
   fi
 fi
-echo "customerio-reactnative linked into $APP_NAME ($mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE, push: $PUSH_PROVIDER, Firebase pods: ${FIREBASE_PODS:-none}, second app target: $SECOND_APP_TARGET; customerio-ios x$sdk_copies, Firebase x$firebase_copies)"
+firebase_package=none
+if [[ "$FIREBASE_PACKAGE" == 1 ]]; then
+  firebase_package="$(ruby -rjson -e '
+    pin = JSON.parse(File.read(ARGV[0]))["pins"].find { |p| p["identity"] == "firebase-ios-sdk" }
+    puts pin["state"]["version"]' "ios/$APP_NAME.xcworkspace/xcshareddata/swiftpm/Package.resolved")"
+fi
+echo "customerio-reactnative linked into $APP_NAME ($mode, $INTEGRATION, frameworks: $USE_FRAMEWORKS_MODE, push: $PUSH_PROVIDER, Firebase pods: ${FIREBASE_PODS:-none}, Firebase package: $firebase_package, second app target: $SECOND_APP_TARGET; customerio-ios x$sdk_copies, Firebase x$firebase_copies)"
