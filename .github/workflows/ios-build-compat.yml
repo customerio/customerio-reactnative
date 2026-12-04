@@ -98,8 +98,8 @@ jobs:
             push: apn
           # React Native 0.87-0.88 move a static pod's build products and its app module map path;
           # ios/cocoapods_swift_packages.rb takes our pods out of that code, so check it still does.
-          # The `fcm` subspec adds the FirebaseMessaging pod, as in 7.x, which shares one Firebase with the app's
-          # other Firebase pods.
+          # The `fcm` subspec adds the FirebaseMessaging pod, as in 7.x, which shares one Firebase (12, the last on
+          # CocoaPods) with the app's other Firebase pods.
           - rn: '0.88.1'
             cli: '20.2.0'
             integration: cocoapods
@@ -107,13 +107,14 @@ jobs:
             mode: modules-on
             push: fcm
             firebase-pods: FirebaseAnalytics FirebaseCrashlytics
+          # The documented FCM setup: `fcm-core`, and the host adds FirebaseMessaging from Firebase's Swift package to
+          # the app target. Without frameworks, and with dynamic frameworks (as React Native Firebase needs).
           - rn: '0.88.1'
             cli: '20.2.0'
             integration: cocoapods
-            frameworks: dynamic
+            frameworks: none
             mode: modules-off
-            push: fcm
-          # `fcm-core` adds no Firebase.
+            push: fcm-core
           - rn: '0.88.1'
             cli: '20.2.0'
             integration: cocoapods

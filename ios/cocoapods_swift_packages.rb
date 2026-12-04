@@ -58,6 +58,10 @@ module CustomerIO
       'CustomerIOMessagingPushFCM' => FCM_SWITCH,
       'CioFirebaseWrapper' => FCM_SWITCH,
     }.freeze
+    FIREBASE_GUIDE = 'https://github.com/customerio/customerio-reactnative/blob/main/docs/move-fcm-to-firebase-13.md'
+    FCM_NOTE = 'customerio-reactnative: `fcm` keeps working with the FirebaseMessaging pod, whose last release is ' \
+               '12.19.0 and gets no further Firebase fixes. To move to Firebase 13, use `fcm-core` with ' \
+               "FirebaseMessaging from Firebase's Swift package: #{FIREBASE_GUIDE}"
     # Below 0.79, React Native doesn't register the SDK's TurboModules on iOS, so the app builds and the SDK does
     # nothing there.
     MINIMUM_REACT_NATIVE = [0, 79].freeze
@@ -184,6 +188,8 @@ module CustomerIO
         refuse_unsupported_react_native!(installer)
         refuse_trunk_pods!(installer)
         refuse_conflicting_push!(installer)
+        warn_about_two_firebase_messaging_sources(installer)
+        note_fcm(installer)
         # With `skip_pods_project_generation`, CocoaPods generates no projects, so whatever builds the pods adds the
         # package (docs/migrate-7-to-8.md). Not keyed on a nil pods_project: an incremental generate_multiple_pod_projects
         # install can regenerate pod sub-projects while keeping the main project.
@@ -269,6 +275,41 @@ module CustomerIO
             raise Pod::Informative, "#{pod_target.label} asks for both APN and FCM push (#{providers.sort.join(', ')}, " \
                                     'from its subspecs and `$customerio_push_provider`). Choose one push provider.'
           end
+        end
+      end
+
+      # The `fcm` subspec and `$customerio_push_provider = 'fcm'` bring FirebaseMessaging as a pod.
+      def fcm?(pod_target)
+        pod_target.pod_name == 'customerio-reactnative' &&
+          (pod_target.specs.any? { |spec| spec.name == 'customerio-reactnative/fcm' } ||
+           registrations.dig('customerio-reactnative', :push_provider) == 'fcm')
+      end
+
+      # Firebase publishes no FirebaseMessaging pod after 12.19.0, so say where Firebase 13 is, once per install.
+      def note_fcm(installer)
+        ::Pod::UI.warn FCM_NOTE if installer.pod_targets.any? { |t| fcm?(t) }
+      end
+
+      # Per app target: FirebaseMessaging from a pod and from Firebase's Swift package links two copies of Firebase,
+      # which the Objective-C runtime reports as duplicate classes. The likeliest way in is adding the package in Xcode
+      # while the Podfile still names `fcm`.
+      def warn_about_two_firebase_messaging_sources(installer)
+        installer.aggregate_targets.each do |aggregate_target|
+          sdk = aggregate_target.pod_targets.find { |t| t.pod_name == 'customerio-reactnative' }
+          next unless sdk && aggregate_target.pod_targets.any? { |t| t.pod_name == 'FirebaseMessaging' }
+          # The app target's own package products, and its pods' (React Native Firebase 27 links Firebase's package on
+          # its pod targets).
+          linking = aggregate_target.user_targets + aggregate_target.pod_targets.map { |t| native_target_for(installer, t) }
+          package = linking.any? do |target|
+            target.respond_to?(:package_product_dependencies) &&
+              target.package_product_dependencies.any? { |d| d.product_name == 'FirebaseMessaging' }
+          end
+          next unless package
+
+          hint = fcm?(sdk) ? ' (`fcm` brings the pod: switch to `fcm-core`)' : ''
+          ::Pod::UI.warn "#{aggregate_target.user_targets.map(&:name).join(', ')} gets FirebaseMessaging both as a pod and " \
+                         "from Firebase's Swift package, which links two copies of Firebase. Keep one of them#{hint}. " \
+                         "See #{FIREBASE_GUIDE}"
         end
       end
 

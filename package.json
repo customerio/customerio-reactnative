@@ -30,6 +30,7 @@
     "spm",
     "docs/cocoapods-deployment-target-normalization.md",
     "docs/migrate-7-to-8.md",
+    "docs/move-fcm-to-firebase-13.md",
     "react-native.config.js",
     "!ios/build",
     "!android/build",
