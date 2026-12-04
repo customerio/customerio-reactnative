@@ -696,11 +696,12 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
     app = AggregateWithUsers.new('Pods-App', [sdk, firebase], [app_target('FirebaseMessaging')])
     CustomerIO::SwiftPackages.apply!(installer([sdk, firebase], pods, aggregate: [app]))
-    assert_equal 1, Pod::UI.warnings.size
-    assert_match(/\AApp gets FirebaseMessaging both as a pod and from Firebase's Swift package/, Pod::UI.warnings.first)
-    assert_match(/`fcm` subspec .* Use `fcm-core`/m, Pod::UI.warnings.first)
+    warnings = Pod::UI.warnings.grep(/gets FirebaseMessaging/)
+    assert_equal 1, warnings.size
+    assert_match(/\AApp gets FirebaseMessaging both as a pod and from Firebase's Swift package/, warnings.first)
+    assert_match(/`fcm` subspec .* Use `fcm-core`/m, warnings.first)
     # An app with its own `pod 'FirebaseMessaging'` line next to `fcm` keeps the pod after switching.
-    assert_match(/remove any `pod 'FirebaseMessaging'` line of your own/, Pod::UI.warnings.first)
+    assert_match(/remove any `pod 'FirebaseMessaging'` line of your own/, warnings.first)
 
     # The push provider global brings the pod the same way.
     Pod::UI.warnings.clear
@@ -748,6 +749,41 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     app = AggregateWithUsers.new('Pods-App', targets, [app_target('FirebaseCore')])
     CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer(targets, pods, aggregate: [app]))
     assert_equal 1, Pod::UI.warnings.size
+  end
+
+  # `fcm` keeps working on Firebase's last FirebaseMessaging pod
+
+  def test_fcm_prints_one_note_per_install
+    registrations['customerio-reactnative'] = MAIN
+    # Two app targets, each with its own variant of the pod on `fcm`.
+    targets = [pod_target('customerio-reactnative', %w[customerio-reactnative/fcm]),
+               pod_target('customerio-reactnative-location', %w[customerio-reactnative/fcm customerio-reactnative/location])]
+    install = installer(targets, nil, skip_generation: true)
+    CustomerIO::SwiftPackages.apply!(install)
+    CustomerIO::SwiftPackages.apply!(install)
+    assert_equal 1, Pod::UI.warnings.size
+    note = Pod::UI.warnings.first
+    assert_match(/`fcm` keeps working with the FirebaseMessaging pod, whose last release is 12\.19\.0/, note)
+    assert_match(/Firebase 13, use `fcm-core` with FirebaseMessaging from Firebase's Swift package/, note)
+    assert_includes note, CustomerIO::SwiftPackages::FIREBASE_GUIDE
+
+    # The push provider global brings the same pod.
+    Pod::UI.warnings.clear
+    registrations['customerio-reactnative'] = MAIN.merge(push_provider: 'fcm')
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative')], nil, skip_generation: true))
+    assert_equal [note], Pod::UI.warnings
+  end
+
+  def test_no_fcm_note_for_other_providers
+    registrations['customerio-reactnative'] = MAIN.merge(push_provider: 'fcm-core')
+    # The rich push pod's `fcm` subspec links no Firebase.
+    rich_push = pod_target('customerio-reactnative-richpush', %w[customerio-reactnative-richpush/fcm],
+                           pod_name: 'customerio-reactnative-richpush')
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative'), rich_push], nil, skip_generation: true))
+    registrations['customerio-reactnative'] = MAIN
+    CustomerIO::SwiftPackages.apply!(installer([pod_target('customerio-reactnative', %w[customerio-reactnative/apn])], nil,
+                                               skip_generation: true))
+    assert_empty Pod::UI.warnings
   end
 
   # React Native's SPMManager
