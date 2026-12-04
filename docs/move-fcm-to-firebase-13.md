@@ -3,9 +3,10 @@
 For apps that install their pods with CocoaPods and use FCM on iOS.
 
 Firebase 13 and later ship only as a Swift package. FirebaseMessaging's last pod is 12.19.0, and the `fcm` subspec
-installs that pod, as in 7.x, so an app on it gets no more FirebaseMessaging fixes. The `fcm-core` subspec links the
-same Customer.io FCM support and leaves FirebaseMessaging to your app, which can then add it from Firebase's Swift
-package.
+installs that pod, as in 7.x. Apps on `fcm` need no change today: `fcm` keeps working on Firebase 12, and
+`pod install` prints a note that links here. Firebase 12 gets no more FirebaseMessaging fixes, so move when you're
+ready for Firebase 13. The `fcm-core` subspec links the same Customer.io FCM support and leaves FirebaseMessaging to
+your app, which can then add it from Firebase's Swift package.
 
 Apps in React Native's Swift Package Manager mode already add FirebaseMessaging from Firebase's package (see the
 README). Expo apps follow [customerio-expo-plugin](https://github.com/customerio/customerio-expo-plugin)'s docs.

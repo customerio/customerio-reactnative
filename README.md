@@ -124,9 +124,9 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    Firebase, check [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md) first; it also covers apps
    already on `fcm`.
 
-   The `fcm` subspec keeps installing Firebase as pods, as in 7.x, shared with the app's other Firebase pods.
-   FirebaseMessaging's last pod is 12.19.0, so it stays on Firebase 12. Firebase's pods need
-   `use_frameworks!` and, with Xcode 27, the
+   Apps already on the `fcm` subspec need no change. It keeps installing Firebase as pods, as in 7.x, shared with
+   the app's other Firebase pods, and stays on Firebase 12 (FirebaseMessaging's last pod is 12.19.0). `pod install`
+   prints a note that links the guide above. Firebase's pods need `use_frameworks!` and, with Xcode 27, the
    [deployment-target helper](docs/cocoapods-deployment-target-normalization.md).
 
 On React Native before 0.84, React Native builds its `fmt` dependency from source, and Xcode 27.2 rejects
@@ -298,8 +298,8 @@ With FCM chosen, the SDK links MessagingPushFCM and Customer.io's Firebase adapt
 FirebaseMessaging at runtime. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the
 app at launch. Your app adds FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the app
 target: on CocoaPods with the `fcm-core` subspec, and in Swift Package Manager mode. On CocoaPods, the `fcm`
-subspec adds the FirebaseMessaging pod instead, as in 7.x, which stays on Firebase 12, the last on CocoaPods; to
-move off it, see [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md).
+subspec adds the FirebaseMessaging pod instead, as in 7.x, which stays on Firebase 12, the last on CocoaPods. Apps on
+`fcm` need no change; to move to Firebase 13, see [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md).
 
 Apps with React Native Firebase install with CocoaPods and use the `fcm-core` subspec, as in 7.x: React Native
 Firebase supplies FirebaseMessaging. Its default (Firebase from Swift packages) needs React Native Firebase 26.3.3 or
