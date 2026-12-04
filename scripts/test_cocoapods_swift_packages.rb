@@ -688,41 +688,35 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   # FirebaseMessaging from a pod and from Firebase's Swift package
 
-  def test_warns_when_the_fcm_subspec_brings_the_firebase_pod_next_to_firebases_package
-    registrations['customerio-reactnative'] = MAIN
+  # Installs one app target that links FirebaseMessaging from Firebase's package next to the FirebaseMessaging pod,
+  # and returns the two-copies warnings.
+  def two_sources_warnings(sdk_specs, push_provider: nil)
+    Pod::UI.warnings.clear
+    registrations['customerio-reactnative'] = MAIN.merge(push_provider: push_provider)
     pods = project
     framework(pods, 'customerio-reactnative')
-    sdk = pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/fcm], static: false)
+    sdk = pod_target('customerio-reactnative', sdk_specs, static: false)
     firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
     app = AggregateWithUsers.new('Pods-App', [sdk, firebase], [app_target('FirebaseMessaging')])
     CustomerIO::SwiftPackages.apply!(installer([sdk, firebase], pods, aggregate: [app]))
-    warnings = Pod::UI.warnings.grep(/gets FirebaseMessaging/)
-    assert_equal 1, warnings.size
-    assert_match(/\AApp gets FirebaseMessaging both as a pod and from Firebase's Swift package/, warnings.first)
-    assert_match(/`fcm` subspec .* Use `fcm-core`/m, warnings.first)
-    # An app with its own `pod 'FirebaseMessaging'` line next to `fcm` keeps the pod after switching.
-    assert_match(/remove any `pod 'FirebaseMessaging'` line of your own/, warnings.first)
+    Pod::UI.warnings.grep(/gets FirebaseMessaging/)
+  end
 
-    # The push provider global brings the pod the same way.
-    Pod::UI.warnings.clear
-    registrations['customerio-reactnative'] = MAIN.merge(push_provider: 'fcm')
-    sdk.specs = [Spec.new('customerio-reactnative')]
-    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer([sdk, firebase], pods, aggregate: [app]))
-    assert_equal 1, Pod::UI.warnings.size
-    assert_match(/`fcm` subspec .* Use `fcm-core`/m, Pod::UI.warnings.first)
+  def test_warns_when_fcm_brings_the_firebase_pod_next_to_firebases_package
+    [two_sources_warnings(%w[customerio-reactnative customerio-reactnative/fcm]),
+     two_sources_warnings(%w[customerio-reactnative], push_provider: 'fcm')].each do |warnings|
+      assert_equal 1, warnings.size
+      assert_match(/\AApp gets FirebaseMessaging both as a pod and from Firebase's Swift package/, warnings.first)
+      assert_match(/switch to `fcm-core`/, warnings.first)
+    end
   end
 
   # With `fcm-core`, the pod comes from the app's own Podfile line or another library, not from this SDK.
   def test_a_firebase_pod_from_elsewhere_next_to_firebases_package_warns_without_blaming_fcm
-    sdk = pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/fcm-core])
-    firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
-    app = AggregateWithUsers.new('Pods-App', [sdk, firebase], [app_target('FirebaseMessaging')])
-    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer([sdk, firebase], nil, aggregate: [app]))
-    assert_equal 1, Pod::UI.warnings.size
-    refute_match(/`fcm` subspec/, Pod::UI.warnings.first)
-    assert_match(/Remove one of them/, Pod::UI.warnings.first)
-    # React Native Firebase 27 refuses `$RNFirebaseDisableSPM = true`, so only 26 brings Firebase as pods.
-    assert_match(/React Native Firebase 26 with `\$RNFirebaseDisableSPM = true`/, Pod::UI.warnings.first)
+    warnings = two_sources_warnings(%w[customerio-reactnative customerio-reactnative/fcm-core])
+    assert_equal 1, warnings.size
+    assert_match(/\AApp gets FirebaseMessaging both as a pod/, warnings.first)
+    refute_match(/`fcm`/, warnings.first)
   end
 
   # The package in one app target and `fcm`'s pod in another give neither app two copies.

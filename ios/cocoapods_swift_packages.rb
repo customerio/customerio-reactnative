@@ -278,12 +278,16 @@ module CustomerIO
         end
       end
 
+      # The `fcm` subspec and `$customerio_push_provider = 'fcm'` bring FirebaseMessaging as a pod.
+      def fcm?(pod_target)
+        pod_target.pod_name == 'customerio-reactnative' &&
+          (pod_target.specs.any? { |spec| spec.name == 'customerio-reactnative/fcm' } ||
+           registrations.dig('customerio-reactnative', :push_provider) == 'fcm')
+      end
+
       # Firebase publishes no FirebaseMessaging pod after 12.19.0, so say where Firebase 13 is, once per install.
       def note_fcm(installer)
-        subspec = installer.pod_targets.any? do |t|
-          t.pod_name == 'customerio-reactnative' && t.specs.any? { |spec| spec.name == 'customerio-reactnative/fcm' }
-        end
-        ::Pod::UI.warn FCM_NOTE if subspec || registrations.dig('customerio-reactnative', :push_provider) == 'fcm'
+        ::Pod::UI.warn FCM_NOTE if installer.pod_targets.any? { |t| fcm?(t) }
       end
 
       # Per app target: FirebaseMessaging from a pod and from Firebase's Swift package links two copies of Firebase,
@@ -302,18 +306,10 @@ module CustomerIO
           end
           next unless package
 
-          subspecs = sdk.specs.map { |spec| spec.name.split('/', 2)[1] }
-          fix = if subspecs.include?('fcm') || registrations.dig('customerio-reactnative', :push_provider) == 'fcm'
-                  "customerio-reactnative's `fcm` subspec (or `$customerio_push_provider = 'fcm'`) brings the pod. Use " \
-                    "`fcm-core` instead, which leaves FirebaseMessaging to your app, and remove any " \
-                    "`pod 'FirebaseMessaging'` line of your own"
-                else
-                  'Remove one of them: the package product from the app target, or the pod (a `pod ' \
-                    "'FirebaseMessaging'` line, or a library that brings it, such as React Native Firebase 26 with " \
-                    '`$RNFirebaseDisableSPM = true`)'
-                end
+          hint = fcm?(sdk) ? ' (`fcm` brings the pod: switch to `fcm-core`)' : ''
           ::Pod::UI.warn "#{aggregate_target.user_targets.map(&:name).join(', ')} gets FirebaseMessaging both as a pod and " \
-                         "from Firebase's Swift package, which links two copies of Firebase. #{fix}. See #{FIREBASE_GUIDE}"
+                         "from Firebase's Swift package, which links two copies of Firebase. Keep one of them#{hint}. " \
+                         "See #{FIREBASE_GUIDE}"
         end
       end
 
