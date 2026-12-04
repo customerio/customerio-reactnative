@@ -55,8 +55,8 @@ package.
 |---|---|
 | none, or `nopush` | MessagingPush, with no push provider. |
 | `apn` | MessagingPushAPN. |
-| `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x, so it shares one Firebase with your app's other Firebase pods. Firebase 12 is the last on CocoaPods; for Firebase 13 or later, use `fcm-core` with your app's own Firebase. With React Native Firebase, use `fcm-core` (A4). |
-| `fcm-core` | MessagingPushFCM, with your app's own FirebaseMessaging. |
+| `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x, so it shares one Firebase with your app's other Firebase pods. Firebase stopped publishing pods after 12.19.0, so this stays on Firebase 12; to move to Firebase 13, follow [Moving iOS FCM to Firebase 13](move-fcm-to-firebase-13.md). With React Native Firebase, use `fcm-core` (A4). |
+| `fcm-core` | MessagingPushFCM, with your app's own FirebaseMessaging: from Firebase's Swift package on the app target (Firebase 13 and later), React Native Firebase, or your own Firebase pods. |
 | `location`, `geofence`, `liveactivities` | That module (geofence turns on location as well). |
 
 `pod install` stops if you combine `apn` with `fcm` or `fcm-core`. Podfile globals at the top of
@@ -64,7 +64,7 @@ package.
 
 ```ruby
 # ios/Podfile, at the top
-$customerio_push_provider = 'apn' # or 'fcm', 'fcm-core'
+$customerio_push_provider = 'apn' # or 'fcm-core', 'fcm'
 $customerio_location_enabled = true
 $customerio_geofence_enabled = true
 $customerio_live_activities_enabled = true
@@ -137,7 +137,8 @@ don't list it.
 Your Swift code doesn't change: `import customerio_reactnative`, `import CioMessagingPushAPN`, or
 `import CioMessagingPushFCM` with `import CioFirebaseWrapper`, work as before. Firebase's pods, such as the
 `fcm` subspec's FirebaseMessaging, need `use_frameworks!` as in 7.x and, with Xcode 27, the deployment-target
-helper: PromisesObjC, a pod Firebase depends on, targets iOS 9.
+helper: PromisesObjC, a pod Firebase depends on, targets iOS 9. FirebaseMessaging from Firebase's Swift package,
+with `fcm-core`, needs neither.
 
 ### A4. React Native Firebase
 

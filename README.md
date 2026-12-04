@@ -78,15 +78,15 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    |---|---|
    | none, or `nopush` | MessagingPush, with no push provider |
    | `apn` | MessagingPushAPN |
-   | `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x |
-   | `fcm-core` | MessagingPushFCM, with your app's own FirebaseMessaging |
+   | `fcm-core` | MessagingPushFCM, with FirebaseMessaging from your app (step 5) |
+   | `fcm` | MessagingPushFCM, and the FirebaseMessaging pod (8.7 up to, not including, 14), as in 7.x. Firebase stopped publishing pods after 12.19.0, so this stays on Firebase 12 |
    | `location`, `geofence`, `liveactivities` | that module (geofence turns on location as well) |
 
    APN and FCM can't be combined. Or set the same choices as globals at the top of `ios/Podfile`, before any
    target; the subspecs add to them:
 
    ```ruby
-   $customerio_push_provider = 'apn' # or 'fcm', 'fcm-core'
+   $customerio_push_provider = 'apn' # or 'fcm-core', 'fcm'
    $customerio_location_enabled = true
    $customerio_geofence_enabled = true
    $customerio_live_activities_enabled = true
@@ -116,9 +116,17 @@ pod as a Swift package, with or without `use_frameworks!` (static or dynamic).
    **LiveActivities_Attributes** and **LiveActivities_Templates** to the widget target. The SDK pins an exact
    version and Swift Package Manager resolves your range to it, so SDK updates don't need this changed.
 
-5. FCM apps on the `fcm` subspec get Firebase as pods, as in 7.x, shared with the app's other Firebase pods.
-   Firebase 12 is the last on CocoaPods; apps that want Firebase 13 or later use `fcm-core` and add Firebase
-   themselves. Firebase's pods need `use_frameworks!` and, with Xcode 27, the
+5. FCM apps use `fcm-core` and add FirebaseMessaging from Firebase's Swift package to the app target: in Xcode,
+   **File > Add Package Dependencies**, `https://github.com/firebase/firebase-ios-sdk.git`, **Up to Next Major
+   Version** from `13.0.0`, with **FirebaseMessaging** on the app target, then `pod install`. Firebase's package
+   needs Xcode 26.2 or later, and works without `use_frameworks!` or the deployment-target helper. If other pods
+   in your app bring Firebase or Google's libraries (Google Sign-In, ML Kit), or your app uses React Native
+   Firebase, check [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md) first; it also covers apps
+   already on `fcm`.
+
+   The `fcm` subspec keeps installing Firebase as pods, as in 7.x, shared with the app's other Firebase pods.
+   Firebase stopped publishing pods after 12.19.0, so it stays on Firebase 12. Firebase's pods need
+   `use_frameworks!` and, with Xcode 27, the
    [deployment-target helper](docs/cocoapods-deployment-target-normalization.md).
 
 On React Native before 0.84, React Native builds its `fmt` dependency from source, and Xcode 27.2 rejects
@@ -288,9 +296,10 @@ This release's compatibility scope is one simultaneous window scene. Multiple si
 
 With FCM chosen, the SDK links MessagingPushFCM and Customer.io's Firebase adapter, which finds
 FirebaseMessaging at runtime. Without FirebaseMessaging in the app, `MessagingPushFCM.initialize` stops the
-app at launch. On CocoaPods, the `fcm` subspec adds the FirebaseMessaging pod, as in 7.x, and `fcm-core` adds
-none (for Firebase 13 or later, which isn't on CocoaPods); in Swift Package Manager mode, add FirebaseMessaging
-from `https://github.com/firebase/firebase-ios-sdk` to the app target.
+app at launch. Your app adds FirebaseMessaging from `https://github.com/firebase/firebase-ios-sdk` to the app
+target: on CocoaPods with the `fcm-core` subspec, and in Swift Package Manager mode. On CocoaPods, the `fcm`
+subspec adds the FirebaseMessaging pod instead, as in 7.x, which stays on Firebase 12, the last on CocoaPods; to
+move off it, see [Moving iOS FCM to Firebase 13](docs/move-fcm-to-firebase-13.md).
 
 Apps with React Native Firebase install with CocoaPods and use the `fcm-core` subspec, as in 7.x: React Native
 Firebase supplies FirebaseMessaging. Its default (Firebase from Swift packages) needs React Native Firebase 26.3.3 or
