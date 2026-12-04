@@ -18,6 +18,14 @@ module Pod
 
   module UI
     def self.message(_text); end
+
+    def self.warn(text)
+      warnings << text
+    end
+
+    def self.warnings
+      @warnings ||= []
+    end
   end
 end
 require_relative '../ios/cocoapods_swift_packages'
@@ -63,6 +71,10 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     def xcconfig_path(name)
       "Pods-App.#{name.downcase}.xcconfig"
     end
+
+    def pod_targets
+      []
+    end
   end
 
   MAIN = {
@@ -79,6 +91,7 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     # React Native's use_react_native! exports it; a value from the shell mustn't reach these tests.
     @react_native_path = ENV.delete('REACT_NATIVE_PATH')
     registrations.clear
+    Pod::UI.warnings.clear
     %i[$customerio_location_enabled $customerio_geofence_enabled $customerio_live_activities_enabled
        $customerio_push_provider].each do |name|
       eval("#{name} = nil", binding, __FILE__, __LINE__) # rubocop:disable Security/Eval
@@ -135,6 +148,17 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
 
   def pod_target(label, specs = ['customerio-reactnative'], pod_name: 'customerio-reactnative', static: true)
     PodTarget.new(pod_name, label, specs.map { |s| Spec.new(s) }, pod_name.tr('-', '_'), static)
+  end
+
+  # An app target in the app's own project, linking these Swift package products.
+  def app_target(*products)
+    target = project('App').new_target(:application, 'App', :ios, '15.1')
+    products.each do |product|
+      dependency = target.project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+      dependency.product_name = product
+      target.package_product_dependencies << dependency
+    end
+    target
   end
 
   def packages(target)
@@ -660,6 +684,70 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     sdk = pod_target('customerio-reactnative')
     install.aggregate_targets = [AggregateWithUsers.new('Pods-App', [sdk, rich_push], app.user_targets), extension]
     assert_raises(Pod::Informative) { CustomerIO::SwiftPackages.refuse_rich_push_in_app!(install) }
+  end
+
+  # FirebaseMessaging from a pod and from Firebase's Swift package
+
+  def test_warns_when_the_fcm_subspec_brings_the_firebase_pod_next_to_firebases_package
+    registrations['customerio-reactnative'] = MAIN
+    pods = project
+    framework(pods, 'customerio-reactnative')
+    sdk = pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/fcm], static: false)
+    firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
+    app = AggregateWithUsers.new('Pods-App', [sdk, firebase], [app_target('FirebaseMessaging')])
+    CustomerIO::SwiftPackages.apply!(installer([sdk, firebase], pods, aggregate: [app]))
+    assert_equal 1, Pod::UI.warnings.size
+    assert_match(/\AApp gets FirebaseMessaging both as a pod and from Firebase's Swift package/, Pod::UI.warnings.first)
+    assert_match(/`fcm` subspec .* Use `fcm-core`/m, Pod::UI.warnings.first)
+    # An app with its own `pod 'FirebaseMessaging'` line next to `fcm` keeps the pod after switching.
+    assert_match(/remove any `pod 'FirebaseMessaging'` line of your own/, Pod::UI.warnings.first)
+
+    # The push provider global brings the pod the same way.
+    Pod::UI.warnings.clear
+    registrations['customerio-reactnative'] = MAIN.merge(push_provider: 'fcm')
+    sdk.specs = [Spec.new('customerio-reactnative')]
+    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer([sdk, firebase], pods, aggregate: [app]))
+    assert_equal 1, Pod::UI.warnings.size
+    assert_match(/`fcm` subspec .* Use `fcm-core`/m, Pod::UI.warnings.first)
+  end
+
+  # With `fcm-core`, the pod comes from the app's own Podfile line or another library, not from this SDK.
+  def test_a_firebase_pod_from_elsewhere_next_to_firebases_package_warns_without_blaming_fcm
+    sdk = pod_target('customerio-reactnative', %w[customerio-reactnative customerio-reactnative/fcm-core])
+    firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
+    app = AggregateWithUsers.new('Pods-App', [sdk, firebase], [app_target('FirebaseMessaging')])
+    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer([sdk, firebase], nil, aggregate: [app]))
+    assert_equal 1, Pod::UI.warnings.size
+    refute_match(/`fcm` subspec/, Pod::UI.warnings.first)
+    assert_match(/Remove one of them/, Pod::UI.warnings.first)
+    # React Native Firebase 27 refuses `$RNFirebaseDisableSPM = true`, so only 26 brings Firebase as pods.
+    assert_match(/React Native Firebase 26 with `\$RNFirebaseDisableSPM = true`/, Pod::UI.warnings.first)
+  end
+
+  # The package in one app target and `fcm`'s pod in another give neither app two copies.
+  def test_each_app_target_is_checked_on_its_own
+    with_package = AggregateWithUsers.new('Pods-App', [pod_target('customerio-reactnative', %w[customerio-reactnative/fcm-core])],
+                                          [app_target('FirebaseMessaging')])
+    fcm = pod_target('customerio-reactnative-fcm', %w[customerio-reactnative/fcm])
+    firebase = pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging')
+    with_pod = AggregateWithUsers.new('Pods-AppTwo', [fcm, firebase], [app_target])
+    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer([], nil, aggregate: [with_package, with_pod]))
+    assert_empty Pod::UI.warnings
+  end
+
+  # React Native Firebase 27 links FirebaseMessaging from Firebase's package on its own pod target.
+  def test_firebases_package_on_a_pod_target_counts
+    pods = project
+    rnfb = framework(pods, 'RNFBMessaging')
+    dependency = pods.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+    dependency.product_name = 'FirebaseMessaging'
+    rnfb.package_product_dependencies << dependency
+    targets = [pod_target('customerio-reactnative', %w[customerio-reactnative/fcm]),
+               pod_target('FirebaseMessaging', pod_name: 'FirebaseMessaging'),
+               pod_target('RNFBMessaging', pod_name: 'RNFBMessaging')]
+    app = AggregateWithUsers.new('Pods-App', targets, [app_target('FirebaseCore')])
+    CustomerIO::SwiftPackages.warn_about_two_firebase_messaging_sources(installer(targets, pods, aggregate: [app]))
+    assert_equal 1, Pod::UI.warnings.size
   end
 
   # React Native's SPMManager
