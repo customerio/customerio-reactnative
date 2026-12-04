@@ -59,7 +59,7 @@ jobs:
         working-directory: example
 
   template-host:
-    name: RN ${{ matrix.rn }} ${{ matrix.integration }} ${{ matrix.frameworks }} (${{ matrix.mode }}, push ${{ matrix.push }}${{ matrix.firebase-package && ' + Firebase package' || '' }})
+    name: RN ${{ matrix.rn }} ${{ matrix.integration }} ${{ matrix.frameworks }} (${{ matrix.mode }}, push ${{ matrix.push }})
     # iOS builds run on the xcode-27 image (GitHub-hosted public preview, actions/runner-images#14404).
     runs-on: xcode-27
     timeout-minutes: 60
@@ -107,22 +107,20 @@ jobs:
             mode: modules-on
             push: fcm
             firebase-pods: FirebaseAnalytics FirebaseCrashlytics
-          # The documented FCM setup: `fcm-core`, with FirebaseMessaging from Firebase's Swift package on the app
-          # target. Without frameworks, and with dynamic frameworks (as React Native Firebase needs).
+          # The documented FCM setup: `fcm-core`, and the host adds FirebaseMessaging from Firebase's Swift package to
+          # the app target. Without frameworks, and with dynamic frameworks (as React Native Firebase needs).
           - rn: '0.88.1'
             cli: '20.2.0'
             integration: cocoapods
             frameworks: none
             mode: modules-off
             push: fcm-core
-            firebase-package: '1'
           - rn: '0.88.1'
             cli: '20.2.0'
             integration: cocoapods
             frameworks: dynamic
             mode: modules-off
             push: fcm-core
-            firebase-package: '1'
           - rn: '0.89.0-rc.3'
             cli: '21.0.0'
             integration: cocoapods
@@ -171,6 +169,5 @@ jobs:
           CIO_USE_FRAMEWORKS: ${{ matrix.frameworks }}
           CIO_PUSH_PROVIDER: ${{ matrix.push }}
           CIO_FIREBASE_PODS: ${{ matrix.firebase-pods || '' }}
-          CIO_FIREBASE_PACKAGE: ${{ matrix.firebase-package || '0' }}
           CIO_SECOND_APP_TARGET: ${{ matrix.second-app-target || '0' }}
         run: scripts/build-ios-template-host.sh ${{ matrix.mode }}
