@@ -172,10 +172,10 @@ jobs:
               "sdk_version": "${{ inputs.sdk_version }}"
             }
 
-      - name: Export App and SDK Version Info
+      - name: Export App Version Info
         id: export-vars
         run: |
-          echo "Exporting SDK and App Version..."
+          echo "Exporting App Version..."
           {
             echo "app_version_name=${APP_VERSION_NAME}"
             echo "app_version_code=${APP_VERSION_CODE}"
@@ -191,8 +191,6 @@ jobs:
           lane: "update_react_native_sdk_version"
         env:
           SDK_VERSION_NAME: ${{ env.SDK_VERSION_NAME }}
-          APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
-          APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
 
       - name: Update ${{ inputs.platform_name }} ${{ inputs.app_name }} Sample App Version
         uses: maierj/fastlane-action@182983d8f94bad9884001c03c1c2786f4c7165ed # v3.2.0
@@ -204,7 +202,6 @@ jobs:
               "platform": "${{ inputs.platform }}"
             }
         env:
-          SDK_VERSION_NAME: ${{ env.SDK_VERSION_NAME }}
           APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
           APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
 
