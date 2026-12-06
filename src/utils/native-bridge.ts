@@ -21,13 +21,3 @@ export function ensureNativeModule<NativeModule>(
 
   return nativeModule;
 }
-
-/**
- * Calls a method on a native module with type-safe access.
- */
-export const callNativeModule = <Spec, Result>(
-  nativeModule: Spec,
-  fn: (native: Spec) => Result
-): Result => {
-  return fn(nativeModule);
-};

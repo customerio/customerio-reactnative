@@ -4,10 +4,7 @@ import { CustomerIOLiveActivities } from './customerio-liveactivities';
 import { CustomerIOLocation } from './customerio-location';
 import { CustomerIOPushMessaging } from './customerio-push';
 import { NativeLoggerListener } from './native-logger-listener';
-import {
-  default as NativeModule,
-  type Spec as CodegenSpec,
-} from './specs/modules/NativeCustomerIO';
+import NativeModule from './specs/modules/NativeCustomerIO';
 import {
   CioLogLevel,
   MetricEvent,
@@ -16,7 +13,7 @@ import {
   type IdentifyParams,
 } from './types';
 import type { NativeSDKArgs } from './types/internal';
-import { callNativeModule, ensureNativeModule } from './utils/native-bridge';
+import { ensureNativeModule } from './utils/native-bridge';
 import { assert, validate } from './utils/param-validation';
 
 const packageJson = require('customerio-reactnative/package.json');
@@ -43,11 +40,6 @@ export interface DeepLinkHandlerSubscription {
 // Reference to the native CustomerIO Data Pipelines module for SDK operations
 const nativeModule = ensureNativeModule(NativeModule);
 
-// Wrapper function that ensures SDK is initialized before calling native methods
-const withNativeModule = <R>(fn: (native: CodegenSpec) => R): R => {
-  return callNativeModule(nativeModule, fn);
-};
-
 /** @public */
 export class CustomerIO {
   /** Initialize the CustomerIO SDK with given configuration. */
@@ -64,10 +56,7 @@ export class CustomerIO {
       packageVersion: expoVersion || packageJson.version || '',
     };
 
-    const promise = callNativeModule(NativeModule, (native) =>
-      native.initialize(config, args)
-    );
-    return promise.then(() => {
+    return nativeModule.initialize(config, args).then(() => {
       _initialized = true;
     });
   };
@@ -79,7 +68,7 @@ export class CustomerIO {
    * config-plugin auto-initialization. Call it after registering the Linking listener.
    */
   static readonly setDeepLinkRoutingReady = () => {
-    return withNativeModule<void>((native) => native.setDeepLinkRoutingReady());
+    return nativeModule.setDeepLinkRoutingReady();
   };
 
   /**
@@ -106,73 +95,71 @@ export class CustomerIO {
     // subscription first so its cleanup cannot unregister the replacement.
     deepLinkHandlerSubscription?.remove();
 
-    return withNativeModule<DeepLinkHandlerSubscription>((native) => {
-      const nativeSubscription = native.onDeepLinkReceived(async (data) => {
-        const event = data as { id?: unknown; url?: unknown };
-        if (typeof event.id !== 'string' || typeof event.url !== 'string') {
-          NativeLoggerListener.warn(
-            'Received an invalid native deep-link event.'
-          );
-          return;
-        }
-
-        let handled = false;
-        try {
-          handled = (await handler(event.url)) === true;
-        } catch (error) {
-          NativeLoggerListener.warn('Deep-link handler failed:', error);
-        }
-
-        try {
-          native.acknowledgeDeepLink(event.id, handled);
-        } catch (error) {
-          NativeLoggerListener.warn(
-            'Failed to acknowledge a deep-link result:',
-            error
-          );
-        }
-      });
-
-      let removed = false;
-      const subscription: DeepLinkHandlerSubscription = {
-        remove: () => {
-          if (removed) {
-            return;
-          }
-          removed = true;
-          try {
-            native.unregisterDeepLinkHandler();
-          } finally {
-            nativeSubscription.remove();
-            if (deepLinkHandlerSubscription === subscription) {
-              deepLinkHandlerSubscription = undefined;
-            }
-          }
-        },
-      };
-
-      try {
-        native.registerDeepLinkHandler();
-      } catch (error) {
-        try {
-          native.unregisterDeepLinkHandler();
-        } catch {
-          // Preserve the registration error; the native timeout still owns pending URLs.
-        }
-        nativeSubscription.remove();
-        throw error;
+    const nativeSubscription = nativeModule.onDeepLinkReceived(async (data) => {
+      const event = data as { id?: unknown; url?: unknown };
+      if (typeof event.id !== 'string' || typeof event.url !== 'string') {
+        NativeLoggerListener.warn(
+          'Received an invalid native deep-link event.'
+        );
+        return;
       }
 
-      deepLinkHandlerSubscription = subscription;
-      return subscription;
+      let handled = false;
+      try {
+        handled = (await handler(event.url)) === true;
+      } catch (error) {
+        NativeLoggerListener.warn('Deep-link handler failed:', error);
+      }
+
+      try {
+        nativeModule.acknowledgeDeepLink(event.id, handled);
+      } catch (error) {
+        NativeLoggerListener.warn(
+          'Failed to acknowledge a deep-link result:',
+          error
+        );
+      }
     });
+
+    let removed = false;
+    const subscription: DeepLinkHandlerSubscription = {
+      remove: () => {
+        if (removed) {
+          return;
+        }
+        removed = true;
+        try {
+          nativeModule.unregisterDeepLinkHandler();
+        } finally {
+          nativeSubscription.remove();
+          if (deepLinkHandlerSubscription === subscription) {
+            deepLinkHandlerSubscription = undefined;
+          }
+        }
+      },
+    };
+
+    try {
+      nativeModule.registerDeepLinkHandler();
+    } catch (error) {
+      try {
+        nativeModule.unregisterDeepLinkHandler();
+      } catch {
+        // Preserve the registration error; the native timeout still owns pending URLs.
+      }
+      nativeSubscription.remove();
+      throw error;
+    }
+
+    deepLinkHandlerSubscription = subscription;
+    return subscription;
   };
 
   /** Identify a user to start tracking their activity. Requires userId, traits, or both. */
   static readonly identify = async ({
     userId,
     traits,
-  }: IdentifyParams = {}) => {
+  }: IdentifyParams = {}): Promise<any> => {
     if (validate.isUndefined(userId) && validate.isUndefined(traits)) {
       throw new Error('You must provide either userId or traits to identify');
     }
@@ -187,84 +174,74 @@ export class CustomerIO {
       optional: true,
     });
 
-    return withNativeModule<any>((native) =>
-      native.identify({ userId, traits: normalizedTraits })
-    );
+    return nativeModule.identify({ userId, traits: normalizedTraits });
   };
 
   /** Clear current user identification and stop tracking. */
-  static readonly clearIdentify = async () => {
-    return withNativeModule<any>((native) => native.clearIdentify());
+  static readonly clearIdentify = async (): Promise<any> => {
+    return nativeModule.clearIdentify();
   };
 
   /** Track an event with optional properties. */
   static readonly track = async (
     name: string,
     properties?: Record<string, any>
-  ) => {
+  ): Promise<any> => {
     assert.string(name, 'name', { usage: 'Track Event' });
     const normalizedProps = assert.attributes(properties, 'properties', {
       usage: 'Track Event',
       optional: true,
     });
 
-    return withNativeModule<any>((native) =>
-      native.track(name, normalizedProps)
-    );
+    return nativeModule.track(name, normalizedProps);
   };
 
   /** Track a screen view event with optional properties. */
   static readonly screen = async (
     title: string,
     properties?: Record<string, any>
-  ) => {
+  ): Promise<any> => {
     assert.string(title, 'title', { usage: 'Screen' });
     const normalizedProps = assert.attributes(properties, 'properties', {
       usage: 'Screen',
       optional: true,
     });
 
-    return withNativeModule<any>((native) =>
-      native.screen(title, normalizedProps)
-    );
+    return nativeModule.screen(title, normalizedProps);
   };
 
   /** Set or update attributes for the currently identified user profile. */
   static readonly setProfileAttributes = async (
     attributes: Record<string, any>
-  ) => {
+  ): Promise<any> => {
     const normalizedAttrs = assert.attributes(attributes, 'attributes', {
       usage: 'Profile',
     }) as CustomAttributes;
 
-    return withNativeModule<any>((native) =>
-      native.setProfileAttributes(normalizedAttrs)
-    );
+    return nativeModule.setProfileAttributes(normalizedAttrs);
   };
 
   /** Set attributes for the current device. */
   static readonly setDeviceAttributes = async (
     attributes: Record<string, any>
-  ) => {
+  ): Promise<any> => {
     const normalizedAttrs = assert.attributes(attributes, 'attributes', {
       usage: 'Device',
     }) as CustomAttributes;
 
-    return withNativeModule<any>((native) =>
-      native.setDeviceAttributes(normalizedAttrs)
-    );
+    return nativeModule.setDeviceAttributes(normalizedAttrs);
   };
 
   /** Register a device token for push notifications. */
   static readonly registerDeviceToken = async (token: string) => {
     assert.string(token, 'token', { usage: 'Device' });
 
-    return withNativeModule((native) => native.registerDeviceToken(token));
+    return nativeModule.registerDeviceToken(token);
   };
 
   /** Remove the current device token to stop receiving push notifications. */
   static readonly deleteDeviceToken = async () => {
-    return withNativeModule((native) => native.deleteDeviceToken());
+    return nativeModule.deleteDeviceToken();
   };
 
   /** Track push notification metrics for delivered, opened, or converted events. */
@@ -281,9 +258,7 @@ export class CustomerIO {
     assert.string(deviceToken, 'deviceToken', { usage: 'Track Metric' });
     assert.string(event, 'event', { usage: 'Track Metric' });
 
-    return withNativeModule((native) =>
-      native.trackMetric(deliveryID, deviceToken, event)
-    );
+    return nativeModule.trackMetric(deliveryID, deviceToken, event);
   };
 
   /**
