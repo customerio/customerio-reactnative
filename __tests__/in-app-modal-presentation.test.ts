@@ -14,9 +14,6 @@ jest.mock('react-native', () => ({
     get: jest.fn(() => null),
     getEnforcing: jest.fn(() => ({})),
   },
-  NativeEventEmitter: jest.fn(() => ({
-    addListener: jest.fn(() => ({ remove: jest.fn() })),
-  })),
 }));
 
 jest.mock('../src/components', () => ({}));
