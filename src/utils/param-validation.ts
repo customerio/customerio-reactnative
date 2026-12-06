@@ -283,13 +283,11 @@ type ConfigValidator = (value: unknown) => asserts value is CioConfig;
 
 export const assert: {
   string: typeof validateString;
-  record: typeof validateRecord;
   attributes: typeof validateAttributes;
   config: ConfigValidator;
   colorScheme: typeof validateColorSchemeArgument;
 } = {
   string: validateString,
-  record: validateRecord,
   attributes: validateAttributes,
   config: validateConfig,
   colorScheme: validateColorSchemeArgument,
