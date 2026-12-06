@@ -1,6 +1,5 @@
 import CioInternalCommon
 import Foundation
-import React
 
 // Logging module for new React Native architecture (TurboModule)
 @objc(NativeCustomerIOLogging)

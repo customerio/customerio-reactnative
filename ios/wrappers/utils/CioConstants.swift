@@ -1,6 +1,5 @@
 enum CustomerioConstants {
     // InApp Messaging
-    static let inAppEventListener = "InAppEventListener"
     static let eventType = "eventType"
     static let messageId = "messageId"
     static let deliveryId = "deliveryId"

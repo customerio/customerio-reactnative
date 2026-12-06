@@ -1,6 +1,5 @@
 #import "../utils/RCTCustomerIOUtils.h"
 #import <React/RCTBridgeModule.h>
-#import <React/RCTEventEmitter.h>
 #import <React/RCTInitializing.h>
 #import <React/RCTInvalidating.h>
 #import <RNCustomerIOSpec/RNCustomerIOSpec.h>
@@ -59,14 +58,6 @@ RCT_EXPORT_MODULE()
 - (void)invalidate {
   [self assertBridgeAvailable:@"during invalidate"];
   [_swiftBridge invalidate];
-}
-
-- (void)addListener:(nonnull NSString *)eventName {
-  RCT_LEGACY_ARCH_WARNING(addListener);
-}
-
-- (void)removeListeners:(double)count {
-  RCT_LEGACY_ARCH_WARNING(removeListeners);
 }
 
 - (void)emitOnCioLogEvent:(NSDictionary *)value {
