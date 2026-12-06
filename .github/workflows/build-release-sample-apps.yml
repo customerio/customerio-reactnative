@@ -64,7 +64,6 @@ jobs:
     with:
       app_name: "APN"
       branch_name: ${{ needs.determine-branch.outputs.branch_name }}
-      cio-workspace-name: "Mobile: React Native"
       platform: "ios"
       platform_name: "iOS"
       platform_name_upper: "IOS"
@@ -77,7 +76,6 @@ jobs:
     with:
       app_name: "APN"
       branch_name: ${{ needs.determine-branch.outputs.branch_name }}
-      cio-workspace-name: "Mobile: React Native"
       platform: "android"
       platform_name: "Android"
       platform_name_upper: "ANDROID"

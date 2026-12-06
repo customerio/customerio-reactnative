@@ -80,13 +80,13 @@ jobs:
             github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: |
           set -euo pipefail
-          distribution_matrix='[{"name":"APN","cio-workspace-name":"Mobile: React Native","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":true},{"name":"FCM","cio-workspace-name":"Mobile: xReact Native FCM workspace","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":true},{"name":"APN","cio-workspace-name":"Mobile: React Native","platform":"android","platform_name":"Android","platform_name_upper":"ANDROID","should_distribute":true}]'
+          distribution_matrix='[{"name":"APN","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":true},{"name":"FCM","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":true},{"name":"APN","platform":"android","platform_name":"Android","platform_name_upper":"ANDROID","should_distribute":true}]'
 
           if [[ "$EVENT_NAME" == 'workflow_dispatch' && "$VERIFICATION_ONLY" == 'true' ]]; then
             verification_matrix=$(jq -c 'map(.should_distribute = false)' <<< "$distribution_matrix")
             echo "matrix=$verification_matrix" >> "$GITHUB_OUTPUT"
           elif [[ "$EVENT_NAME" == 'pull_request' && "$FULL_PR" != 'true' ]]; then
-            matrix='[{"name":"APN","cio-workspace-name":"Mobile: React Native","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":false},{"name":"APN","cio-workspace-name":"Mobile: React Native","platform":"android","platform_name":"Android","platform_name_upper":"ANDROID","should_distribute":false}]'
+            matrix='[{"name":"APN","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":false},{"name":"APN","platform":"android","platform_name":"Android","platform_name_upper":"ANDROID","should_distribute":false}]'
             fcm_required=false
             changed_paths="$RUNNER_TEMP/react-native-changed-paths"
             git cat-file -e "$BASE_SHA^{commit}"
@@ -102,7 +102,7 @@ jobs:
             done < "$changed_paths"
 
             if [[ "$fcm_required" == 'true' ]]; then
-              matrix=$(jq -c '. + [{"name":"FCM","cio-workspace-name":"Mobile: xReact Native FCM workspace","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":false}]' <<< "$matrix")
+              matrix=$(jq -c '. + [{"name":"FCM","platform":"ios","platform_name":"iOS","platform_name_upper":"IOS","should_distribute":false}]' <<< "$matrix")
             fi
             echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           else
@@ -167,7 +167,6 @@ jobs:
     uses: ./.github/workflows/build-sample-app.yml
     with:
       app_name: ${{ matrix.sample-app.name }}
-      cio-workspace-name: ${{ matrix.sample-app.cio-workspace-name }}
       platform: ${{ matrix.sample-app.platform }}
       platform_name: ${{ matrix.sample-app.platform_name }}
       platform_name_upper: ${{ matrix.sample-app.platform_name_upper }}
