@@ -1,4 +1,3 @@
-import { NavigationScreenProps } from '@navigation';
 import { CustomerIO, InboxMessage } from 'customerio-reactnative';
 import React, { useEffect, useState } from 'react';
 import {
@@ -15,9 +14,7 @@ import {
 } from 'react-native';
 import { showMessage } from 'react-native-flash-message';
 
-export const InboxMessagesScreen = ({
-  navigation,
-}: NavigationScreenProps<'Inbox Messages'>) => {
+export const InboxMessagesScreen = () => {
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

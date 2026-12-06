@@ -36,5 +36,3 @@ const styles = StyleSheet.create({
     ...systemWeights.bold,
   },
 });
-
-export default BuildInfoText;

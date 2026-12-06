@@ -21,8 +21,6 @@ else
     echo "Invalid argument. Please use \"apn\" or \"fcm\"."
     exit 1
   fi
-  # Target should be all capitalized.
-  TARGET_APP=$(echo "$1" | tr '[:lower:]' '[:upper:]')
   PUSH_PROVIDER="$1"
 fi
 
@@ -30,8 +28,6 @@ fi
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 EXAMPLES_DIR="$(cd "$SCRIPTS_DIR/.." &>/dev/null && pwd)"
 PACKAGE_ROOT_DIR="$(cd "$EXAMPLES_DIR/.." &>/dev/null && pwd)"
-# Keep this reference to navigate back to it later.
-CURRENT_DIR="$(pwd)"
 
 clean_up() {
 

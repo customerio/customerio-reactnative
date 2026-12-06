@@ -21,7 +21,6 @@ export type NavigationStackParamList = {
   [HomeScreenName]: undefined;
   [LoginScreenName]: undefined;
   [TrackScreenName]: undefined;
-  [TrackScreenName]: undefined;
   [CustomProfileAttrScreenName]: undefined;
   [CustomDeviceAttrScreenName]: undefined;
   [InternalSettingsScreenName]: undefined;

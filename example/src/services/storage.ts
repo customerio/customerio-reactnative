@@ -16,7 +16,6 @@ type KeyValueStore = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
   removeItem(key: string): Promise<void>;
-  clear(): Promise<void>;
 };
 
 // On iOS the app keeps its two values in NSUserDefaults through React Native's built-in Settings
@@ -32,11 +31,6 @@ const keyValueStore: KeyValueStore =
         },
         setItem: async (key, value) => Settings.set({ [key]: value }),
         removeItem: async (key) => Settings.set({ [key]: null }),
-        clear: async () =>
-          Settings.set({
-            [USER_STORAGE_KEY]: null,
-            [CIO_CONFIG_STORAGE_KEY]: null,
-          }),
       }
     : require('@react-native-async-storage/async-storage').default;
 
@@ -141,9 +135,5 @@ export class Storage {
       CIO_CONFIG_STORAGE_KEY,
       JSON.stringify(this.config)
     );
-  };
-
-  readonly clear = async () => {
-    return keyValueStore.clear();
   };
 }

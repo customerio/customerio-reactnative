@@ -13,8 +13,6 @@ set -e
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 PACKAGE_ROOT_DIR="$(cd "$SCRIPTS_DIR/.." &>/dev/null && pwd)"
 EXAMPLES_DIR="$(cd "$PACKAGE_ROOT_DIR/example" &>/dev/null && pwd)"
-# Keep this reference to navigate back to it later.
-CURRENT_DIR="$(pwd)"
 
 clean_up() {
   echo "Wiping all node_modules, all ios and android generated files"
