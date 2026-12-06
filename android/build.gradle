@@ -57,11 +57,6 @@ android {
     compose = true
   }
 
-  buildTypes {
-    release {
-      minifyEnabled false
-    }
-  }
   lint {
     disable.add('GradleCompatible')
   }

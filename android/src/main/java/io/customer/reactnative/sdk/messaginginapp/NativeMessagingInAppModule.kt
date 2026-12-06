@@ -67,7 +67,7 @@ class NativeMessagingInAppModule(
     override fun invalidate() {
         inAppEventListener.clearEventEmitter()
         clearInboxChangeListener()
-        clearInboxEventListener()
+        unregisterInboxEventListener()
         super.invalidate()
     }
 
@@ -136,11 +136,6 @@ class NativeMessagingInAppModule(
      * listener is removed.
      */
     override fun unregisterInboxEventListener() {
-        inAppMessagingModule?.setInboxEventListener(NoOpInboxEventListener)
-        inboxEventListener.clearEventEmitter()
-    }
-
-    private fun clearInboxEventListener() {
         inAppMessagingModule?.setInboxEventListener(NoOpInboxEventListener)
         inboxEventListener.clearEventEmitter()
     }

@@ -21,7 +21,7 @@ import io.customer.sdk.core.util.Logger
  */
 @ReactModule(name = NativeGeofenceModule.NAME)
 class NativeGeofenceModule(
-    private val reactContext: ReactApplicationContext,
+    reactContext: ReactApplicationContext,
 ) : NativeCustomerIOGeofenceSpec(reactContext) {
     private val logger: Logger
         get() = SDKComponent.logger

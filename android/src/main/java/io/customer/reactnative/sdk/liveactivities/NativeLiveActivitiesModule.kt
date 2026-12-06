@@ -27,7 +27,7 @@ import io.customer.sdk.core.util.Logger
  */
 @ReactModule(name = NativeLiveActivitiesModule.NAME)
 class NativeLiveActivitiesModule(
-    private val reactContext: ReactApplicationContext,
+    reactContext: ReactApplicationContext,
 ) : NativeCustomerIOLiveActivitiesSpec(reactContext) {
     private val logger: Logger
         get() = SDKComponent.logger
@@ -108,11 +108,6 @@ class NativeLiveActivitiesModule(
         }
     }
 
-    /**
-     * The app's own identifier for the custom template. Absent means the app sent a custom payload
-     * without configuring `liveNotifications.customType` — say so, rather than starting a
-     * notification the allowlist would silently drop.
-     */
     /**
      * Identifiers the SDK currently has enabled. Read from the live module config rather than cached
      * at wrapper init: the config can also be built by generated native code that never calls
