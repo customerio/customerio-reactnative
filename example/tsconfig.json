@@ -5,6 +5,7 @@
   "exclude": ["**/node_modules", "**/Pods", "ios/build"],
   "compilerOptions": {
     "rootDir": ".",
+    "types": ["react-native"],
     "paths": {
       "@assets/*": ["./src/assets/*"],
       "@components": ["./src/components"],
