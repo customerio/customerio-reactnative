@@ -5,7 +5,7 @@ import {
   TouchableOpacity,
   TouchableOpacityProps,
 } from 'react-native';
-import { human, systemWeights } from 'react-native-typography';
+import { systemWeights } from 'react-native-typography';
 import { BoldText } from './text';
 import { mergeProps } from './utils';
 
@@ -69,11 +69,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 8,
     borderRadius: 4,
-  },
-
-  text: {
-    ...human.bodyObject,
-    ...systemWeights.bold,
   },
 
   normalContainer: {

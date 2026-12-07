@@ -1,8 +1,6 @@
 package io.customer.reactnative.sdk.messaginginbox
 
 import android.content.Context
-import android.view.Choreographer
-import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
@@ -17,11 +15,6 @@ import io.customer.reactnative.sdk.extension.sendUIEventToReactJS
  * host them directly in a [ComposeView] rather than going through an inline-message wrapper.
  *
  * Subclasses provide the composable via [content] and emit events with [emitEvent].
- *
- * Layout note: React Native (Yoga) lays this view out, so the [ComposeView] is sized to the
- * bounds RN assigns. Because RN children measured by native code don't always re-trigger a
- * layout pass, we schedule a manual measure/layout via the [Choreographer] whenever the view
- * is attached, matching how other RN-hosted native views keep themselves laid out.
  */
 abstract class ReactComposeHostView(context: Context) : FrameLayout(context) {
 
@@ -77,9 +70,9 @@ abstract class ReactComposeHostView(context: Context) : FrameLayout(context) {
     }
 
     private val measureAndLayout = Runnable {
-        // The callback is posted for the next frame, by which point the view may have been detached
-        // (Fabric recycles these). Measuring the Compose child without a window throws, so skip it —
-        // a later attach re-runs layout anyway.
+        // The posted callback runs later, by which point the view may have been detached (Fabric
+        // recycles these). Measuring the Compose child without a window throws, so skip it; a later
+        // attach re-runs layout anyway.
         if (!isAttachedToWindow) {
             return@Runnable
         }
@@ -88,9 +81,5 @@ abstract class ReactComposeHostView(context: Context) : FrameLayout(context) {
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
         )
         layout(left, top, right, bottom)
-    }
-
-    private fun View.post(action: Runnable) {
-        Choreographer.getInstance().postFrameCallback { action.run() }
     }
 }

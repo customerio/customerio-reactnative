@@ -11,10 +11,6 @@ on:
         description: "Branch name for versioning"
         required: false
         type: string
-      cio-workspace-name:
-        description: "Name of the Customer.io workspace to use"
-        required: true
-        type: string
       sdk_version:
         default: ""
         description: "SDK version to use (optional, defaults to local dependency)"
@@ -39,9 +35,6 @@ on:
           type: boolean
     
     outputs:
-      sdk_version_name:
-        description: "SDK version used in the build"
-        value: ${{ jobs.build-sample-app.outputs.sdk_version_name }}
       app_version_name:
         description: "Generated app version name"
         value: ${{ jobs.build-sample-app.outputs.app_version_name }}
@@ -66,7 +59,6 @@ jobs:
       run:
         working-directory: example # sets working directory for all steps in this job
     outputs:
-      sdk_version_name: ${{ steps.export-vars.outputs.sdk_version_name }}
       app_version_name: ${{ steps.export-vars.outputs.app_version_name }}
       app_version_code: ${{ steps.export-vars.outputs.app_version_code }}
 
@@ -180,17 +172,15 @@ jobs:
               "sdk_version": "${{ inputs.sdk_version }}"
             }
 
-      - name: Export App and SDK Version Info
+      - name: Export App Version Info
         id: export-vars
         run: |
-          echo "Exporting SDK and App Version..."
+          echo "Exporting App Version..."
           {
-            echo "sdk_version_name=${SDK_VERSION_NAME}"
             echo "app_version_name=${APP_VERSION_NAME}"
             echo "app_version_code=${APP_VERSION_CODE}"
           } >> "$GITHUB_OUTPUT"
         env:
-          SDK_VERSION_NAME: ${{ env.SDK_VERSION_NAME }}
           APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
           APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
 
@@ -201,8 +191,6 @@ jobs:
           lane: "update_react_native_sdk_version"
         env:
           SDK_VERSION_NAME: ${{ env.SDK_VERSION_NAME }}
-          APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
-          APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
 
       - name: Update ${{ inputs.platform_name }} ${{ inputs.app_name }} Sample App Version
         uses: maierj/fastlane-action@182983d8f94bad9884001c03c1c2786f4c7165ed # v3.2.0
@@ -214,7 +202,6 @@ jobs:
               "platform": "${{ inputs.platform }}"
             }
         env:
-          SDK_VERSION_NAME: ${{ env.SDK_VERSION_NAME }}
           APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
           APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
 
@@ -238,7 +225,6 @@ jobs:
           fi
 
           # Update keys in the environment file
-          sd "buildTimestamp: .*" "buildTimestamp: $(date +%s)," "$ENV_FILE"
           sd "API_KEY: '.*'" "API_KEY: '${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_CDP_API_KEY', inputs.app_name)] }}'" "$ENV_FILE"
           sd "SITE_ID: '.*'" "SITE_ID: '${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_SITE_ID', inputs.app_name)] }}'" "$ENV_FILE"
 

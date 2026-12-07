@@ -1,17 +1,11 @@
 import { type EventSubscription } from 'react-native';
 import { NativeLoggerListener } from './native-logger-listener';
-import type { Spec as CodegenSpec } from './specs/modules/NativeCustomerIOMessagingInApp';
 import NativeCustomerIOMessagingInApp from './specs/modules/NativeCustomerIOMessagingInApp';
 import type { InboxMessage, NotificationInboxChangeListener } from './types';
-import { callNativeModule, ensureNativeModule } from './utils/native-bridge';
+import { ensureNativeModule } from './utils/native-bridge';
 
 // Reference to the native CustomerIO In-App Messaging module
 const nativeModule = ensureNativeModule(NativeCustomerIOMessagingInApp);
-
-// Wrapper function that ensures SDK is initialized before calling native methods
-const withNativeModule = <R>(fn: (native: CodegenSpec) => R): R => {
-  return callNativeModule(nativeModule, fn);
-};
 
 /**
  * Public API methods for NotificationInbox.
@@ -70,10 +64,8 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
    * Gets inbox messages.
    */
   async getMessages(topic?: string): Promise<InboxMessage[]> {
-    return withNativeModule(async (native) => {
-      const rawMessages = await native.getMessages(topic);
-      return rawMessages.map(parseInboxMessage);
-    });
+    const rawMessages = await nativeModule.getMessages(topic);
+    return rawMessages.map(parseInboxMessage);
   }
 
   /**
@@ -98,57 +90,53 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
       listener.onMessagesChanged(messages);
     };
 
-    return withNativeModule((native) => {
-      try {
-        // Set up the native inbox listener before subscribing to events
-        // This will automatically trigger onMessagesChanged with current messages
-        native.setupInboxListener();
+    try {
+      // Set up the native inbox listener before subscribing to events
+      // This will automatically trigger onMessagesChanged with current messages
+      nativeModule.setupInboxListener();
 
-        // Register TurboModule event listener and return subscription
-        return native.subscribeToMessagesChanged(emitter);
-      } catch (error) {
-        NativeLoggerListener.warn(
-          'Failed to attach inbox change listener:',
-          error
-        );
-        // Return a no-op subscription to maintain backwards compatibility
-        return {
-          remove: () => {},
-          eventType: '',
-          key: 0,
-          subscriber: null as any,
-        } as EventSubscription;
-      }
-    });
+      // Register TurboModule event listener and return subscription
+      return nativeModule.subscribeToMessagesChanged(emitter);
+    } catch (error) {
+      NativeLoggerListener.warn(
+        'Failed to attach inbox change listener:',
+        error
+      );
+      // Return a no-op subscription to maintain backwards compatibility
+      return {
+        remove: () => {},
+        eventType: '',
+        key: 0,
+        subscriber: null as any,
+      } as EventSubscription;
+    }
   }
 
   /**
    * Marks an inbox message as opened/read.
    */
   markMessageOpened(message: InboxMessage) {
-    withNativeModule((native) => native.markMessageOpened(message));
+    nativeModule.markMessageOpened(message);
   }
 
   /**
    * Marks an inbox message as unopened/unread.
    */
   markMessageUnopened(message: InboxMessage) {
-    withNativeModule((native) => native.markMessageUnopened(message));
+    nativeModule.markMessageUnopened(message);
   }
 
   /**
    * Marks an inbox message as deleted.
    */
   markMessageDeleted(message: InboxMessage) {
-    withNativeModule((native) => native.markMessageDeleted(message));
+    nativeModule.markMessageDeleted(message);
   }
 
   /**
    * Tracks a click event for an inbox message.
    */
   trackMessageClicked(message: InboxMessage, actionName?: string) {
-    withNativeModule((native) =>
-      native.trackMessageClicked(message, actionName)
-    );
+    nativeModule.trackMessageClicked(message, actionName);
   }
 }

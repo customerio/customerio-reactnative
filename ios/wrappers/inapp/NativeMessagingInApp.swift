@@ -50,7 +50,7 @@ public class NativeMessagingInApp: NSObject {
         // Clear in-app event listener to prevent leaks
         clearInAppEventListener()
         clearInboxChangeListener()
-        clearInboxEventListener()
+        unregisterInboxEventListener()
     }
 
     // MARK: - Inbox Event Listener
@@ -72,11 +72,6 @@ public class NativeMessagingInApp: NSObject {
     /// handling. Called by React Native when the JS inbox event listener is removed.
     @objc(unregisterInboxEventListener)
     public func unregisterInboxEventListener() {
-        MessagingInApp.shared.setInboxEventListener(nil)
-        ReactInboxEventListener.shared.clearEventEmitter()
-    }
-
-    private func clearInboxEventListener() {
         MessagingInApp.shared.setInboxEventListener(nil)
         ReactInboxEventListener.shared.clearEventEmitter()
     }

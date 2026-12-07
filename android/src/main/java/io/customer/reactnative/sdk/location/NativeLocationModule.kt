@@ -17,7 +17,7 @@ import io.customer.sdk.core.util.Logger
  */
 @ReactModule(name = NativeLocationModule.NAME)
 class NativeLocationModule(
-    private val reactContext: ReactApplicationContext,
+    reactContext: ReactApplicationContext,
 ) : NativeCustomerIOLocationSpec(reactContext) {
     private val logger: Logger
         get() = SDKComponent.logger

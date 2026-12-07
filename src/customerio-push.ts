@@ -9,7 +9,7 @@ import {
   type CioPushPermissionOptions,
   CioPushPermissionStatus,
 } from './types';
-import { callNativeModule, ensureNativeModule } from './utils/native-bridge';
+import { ensureNativeModule } from './utils/native-bridge';
 
 /**
  * Ensures all methods defined in codegen spec are implemented by the public module
@@ -28,11 +28,6 @@ interface NativePushSpec extends Omit<
 // Reference to the native CustomerIO Data Pipelines module for SDK operations
 const nativeModule = ensureNativeModule(NativeCustomerIOMessagingPush);
 
-// Wrapper function that ensures SDK is initialized before calling native methods
-const withNativeModule = <R>(fn: (native: CodegenSpec) => R): R => {
-  return callNativeModule(nativeModule, fn);
-};
-
 // Keep in sync with `TASK_KEY` in ReactBackgroundPush.kt.
 const BACKGROUND_PUSH_TASK = 'CustomerIOBackgroundPush';
 
@@ -49,7 +44,7 @@ const handleBackgroundPush = async (event: BackgroundPushEvent) => {
   } catch (error) {
     NativeLoggerListener.warn('Silent push handler failed:', error);
   }
-  withNativeModule((native) => native.acknowledgeBackgroundPush(event.id));
+  nativeModule.acknowledgeBackgroundPush(event.id);
 };
 
 /** @public */
@@ -76,9 +71,7 @@ class CustomerIOPushMessaging implements NativePushSpec {
       // unnecessary platform specific checks.
       return Promise.resolve(true);
     } else {
-      return withNativeModule((native) =>
-        native.onMessageReceived(message, handleNotificationTrigger)
-      );
+      return nativeModule.onMessageReceived(message, handleNotificationTrigger);
     }
   }
 
@@ -105,9 +98,7 @@ class CustomerIOPushMessaging implements NativePushSpec {
     if (payload == null || this.isAndroid()) {
       return;
     }
-    withNativeModule((native) =>
-      native.trackNotificationResponseReceived(payload)
-    );
+    nativeModule.trackNotificationResponseReceived(payload);
   }
 
   /**
@@ -122,7 +113,7 @@ class CustomerIOPushMessaging implements NativePushSpec {
     if (payload == null || this.isAndroid()) {
       return;
     }
-    withNativeModule((native) => native.trackNotificationReceived(payload));
+    nativeModule.trackNotificationReceived(payload);
   }
 
   /**
@@ -131,21 +122,21 @@ class CustomerIOPushMessaging implements NativePushSpec {
    * registered or the method fails to fetch token.
    */
   getRegisteredDeviceToken(): Promise<string> {
-    return withNativeModule((native) => native.getRegisteredDeviceToken());
+    return nativeModule.getRegisteredDeviceToken();
   }
 
   showPromptForPushNotifications(
     options: CioPushPermissionOptions = { ios: { badge: true, sound: true } }
   ): Promise<CioPushPermissionStatus> {
-    return withNativeModule((native) =>
-      native.showPromptForPushNotifications(options)
-    ).then((status) => status as CioPushPermissionStatus);
+    return nativeModule
+      .showPromptForPushNotifications(options)
+      .then((status) => status as CioPushPermissionStatus);
   }
 
   getPushPermissionStatus(): Promise<CioPushPermissionStatus> {
-    return withNativeModule((native) => native.getPushPermissionStatus()).then(
-      (status) => status as CioPushPermissionStatus
-    );
+    return nativeModule
+      .getPushPermissionStatus()
+      .then((status) => status as CioPushPermissionStatus);
   }
 
   /**
@@ -162,36 +153,34 @@ class CustomerIOPushMessaging implements NativePushSpec {
   setBackgroundPushHandler(handler: CioBackgroundPushHandler): {
     remove(): void;
   } {
-    return withNativeModule((native) => {
-      if (!backgroundPushListening) {
-        if (Platform.OS === 'android') {
-          AppRegistry.registerHeadlessTask(
-            BACKGROUND_PUSH_TASK,
-            () => handleBackgroundPush
-          );
-        } else {
-          native.onBackgroundPushReceived((event) =>
-            handleBackgroundPush(event as BackgroundPushEvent)
-          );
-        }
-        backgroundPushListening = true;
+    if (!backgroundPushListening) {
+      if (Platform.OS === 'android') {
+        AppRegistry.registerHeadlessTask(
+          BACKGROUND_PUSH_TASK,
+          () => handleBackgroundPush
+        );
+      } else {
+        nativeModule.onBackgroundPushReceived((event) =>
+          handleBackgroundPush(event as BackgroundPushEvent)
+        );
       }
-      backgroundPushHandler = handler;
-      native.registerBackgroundPushHandler();
+      backgroundPushListening = true;
+    }
+    backgroundPushHandler = handler;
+    nativeModule.registerBackgroundPushHandler();
 
-      const subscription = {
-        remove: () => {
-          if (backgroundPushSubscription !== subscription) {
-            return;
-          }
-          backgroundPushSubscription = undefined;
-          backgroundPushHandler = undefined;
-          native.unregisterBackgroundPushHandler();
-        },
-      };
-      backgroundPushSubscription = subscription;
-      return subscription;
-    });
+    const subscription = {
+      remove: () => {
+        if (backgroundPushSubscription !== subscription) {
+          return;
+        }
+        backgroundPushSubscription = undefined;
+        backgroundPushHandler = undefined;
+        nativeModule.unregisterBackgroundPushHandler();
+      },
+    };
+    backgroundPushSubscription = subscription;
+    return subscription;
   }
 
   isAndroid(): boolean {

@@ -25,13 +25,11 @@
     "lib",
     "android",
     "ios",
-    "cpp",
     "*.podspec",
     "spm",
     "docs/cocoapods-deployment-target-normalization.md",
     "docs/migrate-7-to-8.md",
     "docs/move-fcm-to-firebase-13.md",
-    "react-native.config.js",
     "!ios/build",
     "!android/build",
     "!android/gradle",
@@ -45,7 +43,6 @@
   ],
   "scripts": {
     "pre-deploy": "npm run typescript",
-    "typecheck": "tsc",
     "typescript": "tsc --noEmit",
     "test": "jest",
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
@@ -70,21 +67,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
-    "@commitlint/config-conventional": "^19.8.0",
     "@eslint/compat": "^1.3.1",
     "@eslint/eslintrc": "^3.3.1",
     "@eslint/js": "^9.25.1",
     "@evilmartians/lefthook": "^1.11.12",
     "@microsoft/api-extractor": "^7.52.8",
-    "@react-native-community/cli": "^20.0.0",
-    "@react-native-community/cli-config-apple": "20.1.3",
     "@react-native/babel-preset": "^0.83.0",
     "@react-native/eslint-config": "^0.83.0",
     "@react-native/typescript-config": "^0.83.0",
     "@types/react": "^19.2.0",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
-    "babel-jest": "^29.7.0",
     "eslint": "9.25.1",
     "eslint-config-prettier": "10.1.2",
     "eslint-plugin-ft-flow": "^3.0.11",
@@ -97,17 +90,11 @@
     "react": "19.2.0",
     "react-native": "^0.83.0",
     "react-native-builder-bob": "^0.40.10",
-    "typescript": "^5.8.3",
-    "typescript-eslint": "^8.31.1"
+    "typescript": "^5.8.3"
   },
   "peerDependencies": {
     "react": "*",
     "react-native": "*"
-  },
-  "commitlint": {
-    "extends": [
-      "@commitlint/config-conventional"
-    ]
   },
   "prettier": {
     "quoteProps": "consistent",

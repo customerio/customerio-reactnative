@@ -1,6 +1,5 @@
 #import "../utils/RCTCustomerIOUtils.h"
 #import <React/RCTBridgeModule.h>
-#import <React/RCTEventEmitter.h>
 #import <React/RCTInitializing.h>
 #import <React/RCTInvalidating.h>
 #import <RNCustomerIOSpec/RNCustomerIOSpec.h>
@@ -114,14 +113,6 @@ RCT_EXPORT_MODULE()
 - (void)trackMessageClicked:(NSDictionary *)message actionName:(NSString *)actionName {
   [self assertBridgeAvailable:@"during trackMessageClicked"];
   [_swiftBridge trackMessageClicked:message actionName:actionName];
-}
-
-- (void)addListener:(nonnull NSString *)eventName {
-  RCT_LEGACY_ARCH_WARNING(addListener);
-}
-
-- (void)removeListeners:(double)count {
-  RCT_LEGACY_ARCH_WARNING(removeListeners);
 }
 
 - (void)emitOnInAppEventReceived:(NSDictionary *)value {

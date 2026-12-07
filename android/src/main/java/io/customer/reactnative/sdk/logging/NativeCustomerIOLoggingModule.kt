@@ -15,8 +15,6 @@ import io.customer.sdk.core.util.CioLogLevel
 class NativeCustomerIOLoggingModule(
     reactContext: ReactApplicationContext,
 ) : NativeCustomerIOLoggingSpec(reactContext) {
-    override fun getName(): String = NAME
-
     // Log event emitter function to send events to React Native layer
     private var logEventEmitter: ((ReadableMap) -> Unit)? = null
 
@@ -58,13 +56,7 @@ class NativeCustomerIOLoggingModule(
     }
 
     // Sets the event emitter function used to send log events to React Native.
-    private fun setLogEventEmitter(emitter: ((ReadableMap) -> Unit)?) {
-        if (emitter == null) {
-            // Clear log dispatcher if emitter is null
-            cleanupLogEventEmitter()
-            return
-        }
-
+    private fun setLogEventEmitter(emitter: (ReadableMap) -> Unit) {
         SDKComponent.logger.setLogDispatcher { level, message ->
             emitLogEvent(level, message)
         }
