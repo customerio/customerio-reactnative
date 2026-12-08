@@ -11,10 +11,11 @@
 #
 # - each target's xcconfig and the app's GoogleService-Info.plist for the provider, and the provider in
 #   android/gradle.properties (customerio_push_provider), which the wrapper's SwiftPM plugin links;
-# - customerio-ios for the two app extensions, which React Native's packages don't reach:
-#   MessagingPushAPN or MessagingPushFCM for the Notification Service Extension, and the Live
-#   Activity products for the widget, Up to Next Major from the major version of package.json
-#   cioNativeiOSSdkVersion, which the wrapper's own Swift package pins exactly;
+# - customerio-ios for the three app extensions, which React Native's packages don't reach:
+#   MessagingPushAPN or MessagingPushFCM for the Notification Service Extension, MessagingPushCarousel
+#   for the push carousel's content extension, and the Live Activity products for the widget, Up to
+#   Next Major from the major version of package.json cioNativeiOSSdkVersion, which the wrapper's
+#   own Swift package pins exactly;
 # - Firebase Messaging for the FCM app. The APN app gets no Firebase.
 #
 # Running it again replaces those packages rather than adding them twice. Afterwards run
@@ -40,6 +41,8 @@ PROVIDER_PACKAGE_URLS = [CUSTOMERIO_IOS_URL, FIREBASE_URL].freeze
 APP_TARGET = 'SampleApp'.freeze
 NSE_TARGET = 'NotificationServiceExtension'.freeze
 WIDGET_TARGET = 'LiveActivityWidget'.freeze
+CAROUSEL_TARGET = 'PushCarouselContentExtension'.freeze
+TARGETS = [APP_TARGET, NSE_TARGET, WIDGET_TARGET, CAROUSEL_TARGET].freeze
 CONFIGURATIONS = %w[Debug Release Debug-FID Release-FID].freeze
 
 EXAMPLE_DIR = File.expand_path('..', __dir__)
@@ -48,7 +51,8 @@ PROJECT_PATH = File.join(IOS_DIR, "#{APP_TARGET}.xcodeproj")
 TRACKED_PROJECT_PATH = "#{PROJECT_PATH}.tracked".freeze
 
 def find_target(project, name)
-  project.targets.find { |candidate| candidate.name == name } || raise("missing target #{name}")
+  project.targets.find { |candidate| candidate.name == name } ||
+    abort("#{File.basename(project.path)} has no #{name} target; run again with --fresh")
 end
 
 # Removes a remote package and every product of it that a target links.
@@ -103,7 +107,7 @@ def link_provider_files(provider)
     File.join(IOS_DIR, APP_TARGET, 'GoogleService-Info.plist'),
     force: true
   )
-  [APP_TARGET, NSE_TARGET, WIDGET_TARGET].each do |target|
+  TARGETS.each do |target|
     build_settings = File.join(IOS_DIR, target, 'BuildSettings')
     CONFIGURATIONS.each do |configuration|
       FileUtils.ln(
@@ -149,6 +153,7 @@ def setup(provider, fresh:)
   link_product(project, NSE_TARGET, customerio_ios, provider == 'fcm' ? 'MessagingPushFCM' : 'MessagingPushAPN')
   link_product(project, WIDGET_TARGET, customerio_ios, 'LiveActivities_Attributes')
   link_product(project, WIDGET_TARGET, customerio_ios, 'LiveActivities_Templates')
+  link_product(project, CAROUSEL_TARGET, customerio_ios, 'MessagingPushCarousel')
 
   if provider == 'fcm'
     firebase = add_package(

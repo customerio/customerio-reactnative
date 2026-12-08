@@ -35,7 +35,7 @@ mkdir -p "$copy/example/scripts" "$copy/example/ios/SampleApp" "$copy/example/an
 cp "$REPO_ROOT/example/scripts/setup_ios_project.rb" "$copy/example/scripts/"
 cp -R "$REPO_ROOT/example/ios/SampleApp.xcodeproj.tracked" "$copy/example/ios/"
 cp "$REPO_ROOT/example/ios/SampleApp/GoogleService-Info_apn.plist" "$copy/example/ios/SampleApp/"
-for target in SampleApp NotificationServiceExtension LiveActivityWidget; do
+for target in SampleApp NotificationServiceExtension LiveActivityWidget PushCarouselContentExtension; do
   mkdir -p "$copy/example/ios/$target/BuildSettings"
   cp -R "$REPO_ROOT/example/ios/$target/BuildSettings/apn" "$copy/example/ios/$target/BuildSettings/"
 done

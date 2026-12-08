@@ -15,9 +15,10 @@ All `CustomerIO.*` calls are located in [`src/App.tsx`](src/App.tsx) for easy re
 Key files involved in the native iOS setup:
 
 - [`android/gradle.properties`](android/gradle.properties): Customer.io's iOS push provider and optional modules (location, geofence, live activities), which the app's Swift Package Manager setup reads; Android reads the location and geofence keys too
-- [`scripts/setup_ios_project.rb`](scripts/setup_ios_project.rb): adds customerio-ios to the Notification Service Extension and Live Activity widget, and Firebase to the FCM app
+- [`scripts/setup_ios_project.rb`](scripts/setup_ios_project.rb): adds customerio-ios to the Notification Service Extension, push carousel extension and Live Activity widget, and Firebase to the FCM app
 - [`ios/SampleApp/AppDelegate.swift`](ios/SampleApp/AppDelegate.swift): Push initialization and Universal Links
 - [`ios/NotificationServiceExtension/NotificationService.swift`](ios/NotificationServiceExtension/NotificationService.swift): Rich push implementation
+- [`ios/PushCarouselContentExtension/NotificationViewController.swift`](ios/PushCarouselContentExtension/NotificationViewController.swift): Push carousels
 
 > **Note:** You'll see FCM- and APN-specific code snippets. This is intentional to demonstrate the setup differences.
 
@@ -103,6 +104,23 @@ To switch the app configurations between APN and FCM:
 
 ---
 
+## 📚 Push Carousels
+
+The `PushCarouselContentExtension` target draws push carousels on iOS.
+[`push-carousels/carousel.apns`](push-carousels/carousel.apns) is a five-card carousel you can send to the simulator
+without a Customer.io workspace, with the APN setup:
+
+1. Sign in, tap **Request Push Notification Permission** and allow notifications, then restart the app, so deep
+   links can reach the signed-in screens.
+2. Put the app in the background, then from `example/` run
+   `xcrun simctl push booted io.customer.ami push-carousels/carousel.apns`.
+3. Touch and hold the notification.
+
+Cards 1, 2 and 3 open Settings, Inbox Messages and Visual Inbox. Card 4 has no link, so it opens the message's link
+(Home).
+
+---
+
 ## 🛠️ Troubleshooting
 
 ### `npm run ios` fails to build
@@ -158,8 +176,9 @@ The iOS app builds with React Native's Swift Package Manager mode and supports b
   - links each target's `.xcconfig` for the provider, which sets app ids and preprocessor flags like
     `USE_APN` or `USE_FCM`;
   - sets `customerio_push_provider` in `android/gradle.properties`, which picks the SDK's push product;
-  - adds customerio-ios to the Notification Service Extension (MessagingPushAPN or MessagingPushFCM)
-    and the Live Activity widget, Up to Next Major from the major version in the SDK's `package.json`;
+  - adds customerio-ios to the Notification Service Extension (MessagingPushAPN or MessagingPushFCM),
+    the push carousel extension (MessagingPushCarousel) and the Live Activity widget, Up to Next Major
+    from the major version in the SDK's `package.json`;
   - adds Firebase Messaging to the FCM app.
 - `npm run spm:ios` then scaffolds `Package.swift` files for libraries that ship none and generates
   React Native's Swift packages, including the SDK's (see the SDK's `spm/autolinking-plugin.js`).

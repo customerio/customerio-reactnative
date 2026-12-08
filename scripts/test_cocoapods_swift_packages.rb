@@ -210,19 +210,19 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
                  packages(target))
   end
 
-  # Evaluates the real podspec with CocoaPods in a child process, the way `pod install` in <app_root>/ios would
+  # Evaluates a real podspec with CocoaPods in a child process, the way `pod install` in <app_root>/ios would
   # (React Native exports APP_PATH for podspecs), and returns its Swift flags and registration.
-  def evaluate_podspec(app_root:)
+  def evaluate_podspec(app_root:, name: 'customerio-reactnative')
     script = <<~RUBY
       require 'cocoapods'
       def min_ios_version_supported; '15.1'; end
       def install_modules_dependencies(_spec); end
       spec = Pod::Specification.from_file(ARGV[0])
       puts JSON.generate(flags: spec.attributes_hash['pod_target_xcconfig']['OTHER_SWIFT_FLAGS'],
-                         registration: CustomerIO::SwiftPackages.registrations['customerio-reactnative'])
+                         registration: CustomerIO::SwiftPackages.registrations[spec.name])
     RUBY
     output, status = Open3.capture2e({ 'APP_PATH' => app_root }, RbConfig.ruby, '-e', script,
-                                     File.join(REPO_ROOT, 'customerio-reactnative.podspec'),
+                                     File.join(REPO_ROOT, "#{name}.podspec"),
                                      chdir: File.join(app_root, 'ios'))
     skip "evaluating the podspec needs CocoaPods: #{output.lines.first}" if output.include?('cannot load such file -- cocoapods')
     assert status.success?, output
@@ -522,17 +522,24 @@ class CocoaPodsSwiftPackagesTest < Minitest::Test
     assert_equal 2, target.package_product_dependencies.size
   end
 
-  def test_rich_push_subspecs_pick_the_push_product
-    registrations['customerio-reactnative-richpush'] = {
-      version: '5.3.1', products: [], subspecs: { 'apn' => %w[MessagingPushAPN], 'fcm' => %w[MessagingPushFCM] },
-      push_provider: nil, no_push_products: [],
-    }
+  # The Notification Service Extension and the carousel's Notification Content Extension name different subspecs, so
+  # CocoaPods makes a variant of the pod for each. Each links only its own product.
+  def test_rich_push_subspecs_pick_their_product
+    FileUtils.mkdir_p(File.join(@dir, 'ios'))
+    registration = evaluate_podspec(app_root: @dir, name: 'customerio-reactnative-richpush')['registration']
+    registrations['customerio-reactnative-richpush'] = registration.transform_keys(&:to_sym)
     pods = project
-    target = library(pods, 'customerio-reactnative-richpush')
-    specs = %w[customerio-reactnative-richpush customerio-reactnative-richpush/fcm]
-    targets = [pod_target('customerio-reactnative-richpush', specs, pod_name: 'customerio-reactnative-richpush')]
+    expected = { 'fcm' => %w[MessagingPushFCM], 'carousel' => %w[MessagingPushCarousel] }
+    variants = expected.keys.to_h { |subspec| [subspec, library(pods, "customerio-reactnative-richpush-#{subspec}")] }
+    targets = expected.keys.map do |subspec|
+      pod_target("customerio-reactnative-richpush-#{subspec}",
+                 ['customerio-reactnative-richpush', "customerio-reactnative-richpush/#{subspec}"],
+                 pod_name: 'customerio-reactnative-richpush')
+    end
     CustomerIO::SwiftPackages.apply!(installer(targets, pods))
-    assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => %w[MessagingPushFCM] }, packages(target))
+    expected.each do |subspec, products|
+      assert_equal({ CustomerIO::SwiftPackages::CUSTOMERIO_IOS_URL => products }, packages(variants[subspec]))
+    end
   end
 
   class FakeInstaller

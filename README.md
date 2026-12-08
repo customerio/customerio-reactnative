@@ -292,6 +292,12 @@ This integration applies after the host has adopted React Native's UIScene lifec
 
 This release's compatibility scope is one simultaneous window scene. Multiple simultaneous React Native window scenes are not supported. React Native's URL notification is process-wide, so SDK-published destinations may reach every connected React Native instance rather than one selected window.
 
+### Push carousels
+
+A push carousel is one notification with several cards, each with its own image and link. Android needs nothing beyond
+the SDK; iOS needs a Notification Content Extension with customerio-ios's MessagingPushCarousel product. See
+[docs/push-carousels.md](docs/push-carousels.md).
+
 ### iOS FCM
 
 With FCM chosen, the SDK links MessagingPushFCM and Customer.io's Firebase adapter, which finds

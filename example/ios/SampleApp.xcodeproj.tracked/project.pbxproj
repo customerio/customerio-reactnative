@@ -24,7 +24,9 @@
 		A52CBC81C45FFD335A77686E /* RideshareLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D51740CB2F3D1F7968BFDC /* RideshareLiveActivity.swift */; };
 		B3308ADC4285759BC2F56637 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 46FB8D344F4C2D92F366D48B /* Foundation.framework */; };
 		B46D8D2BAEEC4E557A0B7037 /* ReactNativeHeaders in Frameworks */ = {isa = PBXBuildFile; productRef = 85AD6AFBC0E877C76B548F2D /* ReactNativeHeaders */; };
+		C35ACE6E09317AAEC5B80C8A /* PushCarouselContentExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E6829207A838DD0A09EC1D40 /* PushCarouselContentExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D24313EAB27CE236230665DD /* LiveActivityWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67464F634D3D1DD1B66802C5 /* LiveActivityWidgetBundle.swift */; };
+		F751D3DCD1E4CA9D44B20CA4 /* NotificationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F76C0199637EDA88D91BF8DA /* NotificationViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,6 +44,13 @@
 			remoteGlobalIDString = 6027E6662DB84F97002F3F8A;
 			remoteInfo = NotificationServiceExtension;
 		};
+		9E4DE8EEB18065E56A9CF9CE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6027E6222DB8477F002F3F8A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 04F316286B88F88DA44E540C;
+			remoteInfo = PushCarouselContentExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -53,6 +62,7 @@
 			files = (
 				6027E66E2DB84F97002F3F8A /* NotificationServiceExtension.appex in Embed Foundation Extensions */,
 				3F21DFC9CDA733A3E4C4576D /* LiveActivityWidget.appex in Embed Foundation Extensions */,
+				C35ACE6E09317AAEC5B80C8A /* PushCarouselContentExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -64,6 +74,7 @@
 		10B4ED24DC2B84F27F134092 /* .Debug-FID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ".Debug-FID.xcconfig"; sourceTree = "<group>"; };
 		2FA91E07A031C20270FC9492 /* LiveActivityWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; name = LiveActivityWidget.appex; path = LiveActivityWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3425E4F81A86364ADC0DE986 /* .Release-FID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ".Release-FID.xcconfig"; sourceTree = "<group>"; };
+		3DA856DAA95183B572E5C8FE /* .Debug-FID.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = ".Debug-FID.xcconfig"; sourceTree = "<group>"; };
 		46FB8D344F4C2D92F366D48B /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		6027E62A2DB8477F002F3F8A /* SampleApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SampleApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6027E6562DB84F1A002F3F8A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -81,14 +92,21 @@
 		609C0BDC2DBE127100061E29 /* .Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = .Release.xcconfig; sourceTree = "<group>"; };
 		609C0BDD2DBE12A300061E29 /* .Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = .Debug.xcconfig; sourceTree = "<group>"; };
 		609C0BDE2DBE12A300061E29 /* .Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = .Release.xcconfig; sourceTree = "<group>"; };
+		640BED2DEB05AB867F5E341D /* PushCarouselContentExtension.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = PushCarouselContentExtension.entitlements; sourceTree = "<group>"; };
 		67464F634D3D1DD1B66802C5 /* LiveActivityWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiveActivityWidgetBundle.swift; path = LiveActivityWidget/LiveActivityWidgetBundle.swift; sourceTree = "<group>"; };
 		7661838413A2C2BC1C64622B /* .Release-FID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = ".Release-FID.xcconfig"; path = "LiveActivityWidget/BuildSettings/.Release-FID.xcconfig"; sourceTree = "<group>"; };
+		7B1B8F7BE93357CFA1B50C4F /* .Debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = .Debug.xcconfig; sourceTree = "<group>"; };
 		9BBEF0B428329B535DF0398C /* .Debug-FID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ".Debug-FID.xcconfig"; sourceTree = "<group>"; };
 		9E54E1130F8A696F39C18A68 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = LiveActivityWidget/Info.plist; sourceTree = "<group>"; };
+		A1A1B9E76B764F878F00B148 /* .Release-FID.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = ".Release-FID.xcconfig"; sourceTree = "<group>"; };
 		AEDBC2DF50B412BF329CB9A5 /* .Release-FID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ".Release-FID.xcconfig"; sourceTree = "<group>"; };
+		AF601E0DBC31E68178A20182 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		CAD2FD4758A3A451C7CDA805 /* .Release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = .Release.xcconfig; sourceTree = "<group>"; };
 		CI0LAW1DEBUG0000000000AA /* .Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = .Debug.xcconfig; path = LiveActivityWidget/BuildSettings/.Debug.xcconfig; sourceTree = "<group>"; };
 		CI0LAW1RELEASE00000000AA /* .Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = .Release.xcconfig; path = LiveActivityWidget/BuildSettings/.Release.xcconfig; sourceTree = "<group>"; };
+		E6829207A838DD0A09EC1D40 /* PushCarouselContentExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PushCarouselContentExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F5D51740CB2F3D1F7968BFDC /* RideshareLiveActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RideshareLiveActivity.swift; path = LiveActivityWidget/RideshareLiveActivity.swift; sourceTree = SOURCE_ROOT; };
+		F76C0199637EDA88D91BF8DA /* NotificationViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +132,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		6027E6642DB84F97002F3F8A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6CE0FF89ADD77FB72DCB0276 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -161,6 +186,7 @@
 				6027E62B2DB8477F002F3F8A /* Products */,
 				1C9CC8CC3496E6376044E945 /* Frameworks */,
 				38296FF0AB3FEE5CDEA5E4B4 /* LiveActivityWidget */,
+				9B71CAC49461D5B47056BDD7 /* PushCarouselContentExtension */,
 			);
 			sourceTree = "<group>";
 		};
@@ -170,6 +196,7 @@
 				6027E62A2DB8477F002F3F8A /* SampleApp.app */,
 				6027E6672DB84F97002F3F8A /* NotificationServiceExtension.appex */,
 				2FA91E07A031C20270FC9492 /* LiveActivityWidget.appex */,
+				E6829207A838DD0A09EC1D40 /* PushCarouselContentExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -222,9 +249,50 @@
 			path = BuildSettings;
 			sourceTree = "<group>";
 		};
+		9B71CAC49461D5B47056BDD7 /* PushCarouselContentExtension */ = {
+			isa = PBXGroup;
+			children = (
+				F76C0199637EDA88D91BF8DA /* NotificationViewController.swift */,
+				AF601E0DBC31E68178A20182 /* Info.plist */,
+				640BED2DEB05AB867F5E341D /* PushCarouselContentExtension.entitlements */,
+				DB30F66955183BA21D1D63DB /* BuildSettings */,
+			);
+			name = PushCarouselContentExtension;
+			path = PushCarouselContentExtension;
+			sourceTree = "<group>";
+		};
+		DB30F66955183BA21D1D63DB /* BuildSettings */ = {
+			isa = PBXGroup;
+			children = (
+				7B1B8F7BE93357CFA1B50C4F /* .Debug.xcconfig */,
+				CAD2FD4758A3A451C7CDA805 /* .Release.xcconfig */,
+				3DA856DAA95183B572E5C8FE /* .Debug-FID.xcconfig */,
+				A1A1B9E76B764F878F00B148 /* .Release-FID.xcconfig */,
+			);
+			name = BuildSettings;
+			path = BuildSettings;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		04F316286B88F88DA44E540C /* PushCarouselContentExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0640322BE08FAD7D675CA6D8 /* Build configuration list for PBXNativeTarget "PushCarouselContentExtension" */;
+			buildPhases = (
+				1569198581E7B4BCA224B7A8 /* Sources */,
+				6CE0FF89ADD77FB72DCB0276 /* Frameworks */,
+				1C92FE3B50BB46544D4BC0C9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PushCarouselContentExtension;
+			productName = PushCarouselContentExtension;
+			productReference = E6829207A838DD0A09EC1D40 /* PushCarouselContentExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		6027E6292DB8477F002F3F8A /* SampleApp */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6027E63D2DB84781002F3F8A /* Build configuration list for PBXNativeTarget "SampleApp" */;
@@ -242,6 +310,7 @@
 			dependencies = (
 				6027E66D2DB84F97002F3F8A /* PBXTargetDependency */,
 				9B9D3D7484CF1C38EC435FF3 /* PBXTargetDependency */,
+				9154B2C0EBFD7A69FD451837 /* PBXTargetDependency */,
 			);
 			name = SampleApp;
 			packageProductDependencies = (
@@ -330,11 +399,19 @@
 				6027E6292DB8477F002F3F8A /* SampleApp */,
 				6027E6662DB84F97002F3F8A /* NotificationServiceExtension */,
 				639DAFF193923EF6076C8D2E /* LiveActivityWidget */,
+				04F316286B88F88DA44E540C /* PushCarouselContentExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		1C92FE3B50BB46544D4BC0C9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		34953B5F12CEE3CBD17B0EF8 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -423,6 +500,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1569198581E7B4BCA224B7A8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F751D3DCD1E4CA9D44B20CA4 /* NotificationViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		34D44E8C89C0DD93D09651F9 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -456,6 +541,12 @@
 			isa = PBXTargetDependency;
 			target = 6027E6662DB84F97002F3F8A /* NotificationServiceExtension */;
 			targetProxy = 6027E66C2DB84F97002F3F8A /* PBXContainerItemProxy */;
+		};
+		9154B2C0EBFD7A69FD451837 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = PushCarouselContentExtension;
+			target = 04F316286B88F88DA44E540C /* PushCarouselContentExtension */;
+			targetProxy = 9E4DE8EEB18065E56A9CF9CE /* PBXContainerItemProxy */;
 		};
 		9B9D3D7484CF1C38EC435FF3 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -705,6 +796,34 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Release-FID";
+		};
+		52CF72C9DF86C0EA523F0A56 /* Debug-FID */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3DA856DAA95183B572E5C8FE /* .Debug-FID.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2YC97BQN3N;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug-FID";
 		};
 		53F519B219C11356495E50A4 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1245,6 +1364,92 @@
 			};
 			name = "Debug-FID";
 		};
+		818E46E9CB2FB77F8D40AD49 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7B1B8F7BE93357CFA1B50C4F /* .Debug.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2YC97BQN3N;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A1BCEF5E6A7220503AB9F8E9 /* Release-FID */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1A1B9E76B764F878F00B148 /* .Release-FID.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2YC97BQN3N;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release-FID";
+		};
+		AC49D5E878B514C0C8911620 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CAD2FD4758A3A451C7CDA805 /* .Release.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2YC97BQN3N;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		B55FF400EA020A87F8ADBDF8 /* Debug-FID */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 10B4ED24DC2B84F27F134092 /* .Debug-FID.xcconfig */;
@@ -1364,6 +1569,17 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		0640322BE08FAD7D675CA6D8 /* Build configuration list for PBXNativeTarget "PushCarouselContentExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				818E46E9CB2FB77F8D40AD49 /* Debug */,
+				AC49D5E878B514C0C8911620 /* Release */,
+				52CF72C9DF86C0EA523F0A56 /* Debug-FID */,
+				A1BCEF5E6A7220503AB9F8E9 /* Release-FID */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		6027E6252DB8477F002F3F8A /* Build configuration list for PBXProject "SampleApp.xcodeproj.tracked" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
