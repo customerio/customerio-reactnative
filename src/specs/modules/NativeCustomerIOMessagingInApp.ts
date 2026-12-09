@@ -32,6 +32,17 @@ export interface Spec extends TurboModule {
   markMessageUnopened(message: UnsafeObject): void;
   markMessageDeleted(message: UnsafeObject): void;
   trackMessageClicked(message: UnsafeObject, actionName?: string): void;
+  // Notification Inbox counts. Both read the device's local inbox state only.
+  getTotalCount(topic?: string): Promise<number>;
+  getUnopenedCount(topic?: string): Promise<number>;
+  // Resolves once local state shows the messages opened.
+  markAllMessagesOpened(topic?: string): Promise<void>;
+  // One native unopened count listener per JS subscription. After registering, the native side
+  // emits the current count on onInboxUnopenedCountChanged, then again whenever it changes, until
+  // the listener is unregistered. Payload: { subscriptionId: number, count: number }.
+  registerUnopenedCountListener(subscriptionId: number, topic?: string): void;
+  unregisterUnopenedCountListener(subscriptionId: number): void;
+  readonly onInboxUnopenedCountChanged: EventEmitter<UnsafeObject>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>(

@@ -17,6 +17,10 @@ public class NativeMessagingInApp: NSObject {
     // Task that consumes the inbox messages stream
     private var messagesStreamTask: Task<Void, Never>?
 
+    /// Tasks consuming the native unopened count stream, one per JS subscription, by subscription id.
+    private var unopenedCountTasks: [Double: Task<Void, Never>] = [:]
+    private let unopenedCountLock = NSLock()
+
     // Set ObjC event emitter reference for new architecture
     @objc
     public func setEventEmitter(_ emitter: AnyObject) {
@@ -50,6 +54,7 @@ public class NativeMessagingInApp: NSObject {
         // Clear in-app event listener to prevent leaks
         clearInAppEventListener()
         clearInboxChangeListener()
+        clearUnopenedCountListeners()
         unregisterInboxEventListener()
     }
 
@@ -169,6 +174,70 @@ public class NativeMessagingInApp: NSObject {
         }
     }
 
+    @objc(getTotalCount:resolve:reject:)
+    public func getTotalCount(topic: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard let inbox = requireInboxInstance() else {
+            rejectInboxNotAvailable(reject)
+            return
+        }
+
+        Task {
+            let count = await inbox.getTotalCount(topic: topic)
+            resolve(count)
+        }
+    }
+
+    @objc(getUnopenedCount:resolve:reject:)
+    public func getUnopenedCount(topic: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard let inbox = requireInboxInstance() else {
+            rejectInboxNotAvailable(reject)
+            return
+        }
+
+        Task {
+            let count = await inbox.getUnopenedCount(topic: topic)
+            resolve(count)
+        }
+    }
+
+    /// Resolves once the SDK has applied the marks to local state, so counts read afterwards are current.
+    @objc(markAllMessagesOpened:resolve:reject:)
+    public func markAllMessagesOpened(topic: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard let inbox = requireInboxInstance() else {
+            rejectInboxNotAvailable(reject)
+            return
+        }
+
+        Task {
+            await inbox.markAllMessagesOpened(topic: topic)
+            resolve(nil)
+        }
+    }
+
+    /// Starts delivering the unopened count for a topic to one JS subscription: the current count
+    /// first, then each change, including 0 on logout or reset.
+    @objc(registerUnopenedCountListener:topic:)
+    public func registerUnopenedCountListener(subscriptionId: Double, topic: String?) {
+        guard let inbox = requireInboxInstance() else { return }
+
+        let task = Task { [weak self] in
+            for await count in inbox.unopenedCount(topic: topic) {
+                self?.sendUnopenedCountEvent(subscriptionId: subscriptionId, count: count)
+            }
+        }
+        unopenedCountLock.lock()
+        unopenedCountTasks[subscriptionId] = task
+        unopenedCountLock.unlock()
+    }
+
+    @objc(unregisterUnopenedCountListener:)
+    public func unregisterUnopenedCountListener(subscriptionId: Double) {
+        unopenedCountLock.lock()
+        let task = unopenedCountTasks.removeValue(forKey: subscriptionId)
+        unopenedCountLock.unlock()
+        task?.cancel()
+    }
+
     @objc(markMessageOpened:)
     public func markMessageOpened(message: NSDictionary) {
         performInboxMessageAction(message: message) { inbox, inboxMessage in
@@ -261,6 +330,35 @@ public class NativeMessagingInApp: NSObject {
                 self.sendInboxChangeEvent(data: payload)
             }
         }
+    }
+
+    private func clearUnopenedCountListeners() {
+        unopenedCountLock.lock()
+        let tasks = unopenedCountTasks.values
+        unopenedCountTasks.removeAll()
+        unopenedCountLock.unlock()
+        tasks.forEach { $0.cancel() }
+    }
+
+    private func sendUnopenedCountEvent(subscriptionId: Double, count: Int) {
+        guard let emitter = objcEventEmitter else {
+            return
+        }
+
+        let selector = Selector(("emitOnInboxUnopenedCountChanged:"))
+        guard emitter.responds(to: selector) else {
+            return
+        }
+        let payload: [String: Any] = ["subscriptionId": subscriptionId, "count": count]
+        _ = emitter.perform(selector, with: payload as NSDictionary)
+    }
+
+    private func rejectInboxNotAvailable(_ reject: RCTPromiseRejectBlock) {
+        reject(
+            "INBOX_NOT_AVAILABLE",
+            "Notification Inbox is not available. Ensure CustomerIO SDK is initialized.",
+            nil
+        )
     }
 
     private func clearInboxChangeListener() {

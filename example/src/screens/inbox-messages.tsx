@@ -23,6 +23,14 @@ export const InboxMessagesScreen = () => {
     null
   );
   const [actionNameInput, setActionNameInput] = useState('');
+  // Unopened count from the listener, and both counts read on demand, to show they agree.
+  const [listenerUnopenedCount, setListenerUnopenedCount] = useState<
+    number | null
+  >(null);
+  const [counts, setCounts] = useState<{
+    total: number;
+    unopened: number;
+  } | null>(null);
   const inbox = CustomerIO.inAppMessaging.inbox();
 
   useEffect(() => {
@@ -38,11 +46,49 @@ export const InboxMessagesScreen = () => {
     // Get initial messages
     getMessages();
 
-    // Clean up subscription on unmount
+    const countSubscription = inbox.subscribeToUnopenedCount({
+      onUnopenedCountChanged: setListenerUnopenedCount,
+    });
+
+    // Clean up subscriptions on unmount
     return () => {
       subscription.remove();
+      countSubscription.remove();
     };
   }, []);
+
+  // Re-read both counts whenever the messages change.
+  useEffect(() => {
+    refreshCounts();
+  }, [messages]);
+
+  const refreshCounts = async () => {
+    try {
+      const [total, unopened] = await Promise.all([
+        inbox.getTotalCount(),
+        inbox.getUnopenedCount(),
+      ]);
+      setCounts({ total, unopened });
+    } catch (error) {
+      console.error('Failed to get inbox counts:', error);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await inbox.markAllMessagesOpened();
+      showMessage({
+        message: 'All messages marked as read',
+        type: 'success',
+      });
+    } catch (error) {
+      console.error('Failed to mark all messages as read:', error);
+      showMessage({
+        message: 'Failed to mark all messages as read',
+        type: 'danger',
+      });
+    }
+  };
 
   const getMessages = async () => {
     try {
@@ -248,6 +294,19 @@ export const InboxMessagesScreen = () => {
 
   return (
     <View style={styles.container}>
+      <View style={styles.countsBar}>
+        <Text style={styles.countsText} testID="inbox-counts">
+          Unread (listener): {listenerUnopenedCount ?? '-'} · Unread:{' '}
+          {counts?.unopened ?? '-'} · Total: {counts?.total ?? '-'}
+        </Text>
+        <TouchableOpacity
+          style={styles.markAllButton}
+          onPress={handleMarkAllRead}
+          testID="inbox-mark-all-read"
+        >
+          <Text style={styles.actionText}>Mark all read</Text>
+        </TouchableOpacity>
+      </View>
       <FlatList
         data={messages}
         renderItem={renderMessage}
@@ -316,6 +375,28 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  countsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  countsText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#333',
+  },
+  markAllButton: {
+    backgroundColor: '#2196F3',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 4,
   },
   loadingText: {
     marginTop: 16,

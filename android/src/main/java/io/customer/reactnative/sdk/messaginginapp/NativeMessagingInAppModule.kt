@@ -5,12 +5,14 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.UiThreadUtil
 import io.customer.messaginginapp.MessagingInAppModuleConfig
 import io.customer.messaginginapp.ModuleMessagingInApp
 import io.customer.messaginginapp.di.inAppMessaging
 import io.customer.messaginginapp.gist.data.model.InboxMessage
 import io.customer.messaginginapp.gist.data.model.response.InboxMessageFactory
 import io.customer.messaginginapp.inbox.NotificationInbox
+import io.customer.messaginginapp.inbox.NotificationInboxUnopenedCountListener
 import io.customer.messaginginapp.type.ColorScheme
 import io.customer.messaginginapp.type.ModalPresentation
 import io.customer.messaginginapp.type.NotificationInboxAccessibilityLabels
@@ -42,6 +44,15 @@ class NativeMessagingInAppModule(
     private val inboxListenerLock = Any()
     private var isInboxChangeListenerSetup = false
 
+    // Unopened count listeners, one per JS subscription, by subscription id. Only touched on the
+    // main thread, which the SDK requires for adding these listeners.
+    private val unopenedCountListeners = mutableMapOf<Double, NotificationInboxUnopenedCountListener>()
+
+    // Set as soon as React Native tears the module down. Listener cleanup runs later on the main
+    // thread, so registrations and counts still queued there must not reach the released module.
+    @Volatile
+    private var isInvalidated = false
+
     /**
      * Returns NotificationInbox instance if available, null otherwise, logging error on failure.
      * Note: Notification Inbox is only available after SDK is initialized.
@@ -65,8 +76,10 @@ class NativeMessagingInAppModule(
     }
 
     override fun invalidate() {
+        isInvalidated = true
         inAppEventListener.clearEventEmitter()
         clearInboxChangeListener()
+        clearUnopenedCountListeners()
         unregisterInboxEventListener()
         super.invalidate()
     }
@@ -167,6 +180,70 @@ class NativeMessagingInAppModule(
         } catch (e: Exception) {
             promise?.reject("FETCH_ERROR", e.localizedMessage ?: "Unknown error")
         }
+    }
+
+    override fun getTotalCount(topic: String?, promise: Promise?) {
+        val inbox = requireInboxInstance() ?: return rejectInboxNotAvailable(promise)
+        inbox.fetchTotalCount(topic) { count -> promise?.resolve(count) }
+    }
+
+    override fun getUnopenedCount(topic: String?, promise: Promise?) {
+        val inbox = requireInboxInstance() ?: return rejectInboxNotAvailable(promise)
+        inbox.fetchUnopenedCount(topic) { count -> promise?.resolve(count) }
+    }
+
+    /**
+     * The native call updates local state before it returns, so the promise resolves right after
+     * it and counts read afterwards are current. Server sync finishes in the background.
+     */
+    override fun markAllMessagesOpened(topic: String?, promise: Promise?) {
+        val inbox = requireInboxInstance() ?: return rejectInboxNotAvailable(promise)
+        inbox.markAllMessagesOpened(topic)
+        promise?.resolve(null)
+    }
+
+    /**
+     * Adds an unopened count listener for one JS subscription. The SDK calls it right away with the
+     * current count, then on each change, including 0 on logout or reset.
+     */
+    override fun registerUnopenedCountListener(subscriptionId: Double, topic: String?) {
+        UiThreadUtil.runOnUiThread {
+            if (isInvalidated) return@runOnUiThread
+            val inbox = requireInboxInstance() ?: return@runOnUiThread
+            val listener = NotificationInboxUnopenedCountListener { count ->
+                if (isInvalidated) return@NotificationInboxUnopenedCountListener
+                emitOnInboxUnopenedCountChanged(
+                    Arguments.createMap().apply {
+                        putDouble("subscriptionId", subscriptionId)
+                        putInt("count", count)
+                    }
+                )
+            }
+            unopenedCountListeners[subscriptionId] = listener
+            inbox.addUnopenedCountListener(listener, topic)
+        }
+    }
+
+    override fun unregisterUnopenedCountListener(subscriptionId: Double) {
+        UiThreadUtil.runOnUiThread {
+            val listener = unopenedCountListeners.remove(subscriptionId) ?: return@runOnUiThread
+            requireInboxInstance()?.removeUnopenedCountListener(listener)
+        }
+    }
+
+    private fun clearUnopenedCountListeners() {
+        UiThreadUtil.runOnUiThread {
+            val inbox = inAppMessagingModule?.inbox()
+            unopenedCountListeners.values.forEach { inbox?.removeUnopenedCountListener(it) }
+            unopenedCountListeners.clear()
+        }
+    }
+
+    private fun rejectInboxNotAvailable(promise: Promise?) {
+        promise?.reject(
+            "INBOX_NOT_AVAILABLE",
+            "Notification Inbox is not available. Ensure CustomerIO SDK is initialized."
+        )
     }
 
     override fun markMessageOpened(message: ReadableMap?) {

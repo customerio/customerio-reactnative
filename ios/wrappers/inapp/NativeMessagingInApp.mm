@@ -95,6 +95,37 @@ RCT_EXPORT_MODULE()
   [_swiftBridge getMessages:topic resolve:resolve reject:reject];
 }
 
+- (void)getTotalCount:(NSString *)topic
+              resolve:(RCTPromiseResolveBlock)resolve
+               reject:(RCTPromiseRejectBlock)reject {
+  [self assertBridgeAvailable:@"during getTotalCount"];
+  [_swiftBridge getTotalCount:topic resolve:resolve reject:reject];
+}
+
+- (void)getUnopenedCount:(NSString *)topic
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject {
+  [self assertBridgeAvailable:@"during getUnopenedCount"];
+  [_swiftBridge getUnopenedCount:topic resolve:resolve reject:reject];
+}
+
+- (void)markAllMessagesOpened:(NSString *)topic
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject {
+  [self assertBridgeAvailable:@"during markAllMessagesOpened"];
+  [_swiftBridge markAllMessagesOpened:topic resolve:resolve reject:reject];
+}
+
+- (void)registerUnopenedCountListener:(double)subscriptionId topic:(NSString *)topic {
+  [self assertBridgeAvailable:@"during registerUnopenedCountListener"];
+  [_swiftBridge registerUnopenedCountListener:subscriptionId topic:topic];
+}
+
+- (void)unregisterUnopenedCountListener:(double)subscriptionId {
+  [self assertBridgeAvailable:@"during unregisterUnopenedCountListener"];
+  [_swiftBridge unregisterUnopenedCountListener:subscriptionId];
+}
+
 - (void)markMessageOpened:(NSDictionary *)message {
   [self assertBridgeAvailable:@"during markMessageOpened"];
   [_swiftBridge markMessageOpened:message];
@@ -125,6 +156,10 @@ RCT_EXPORT_MODULE()
 
 - (void)emitSubscribeToMessagesChanged:(NSDictionary *)value {
   [super emitSubscribeToMessagesChanged:value];
+}
+
+- (void)emitOnInboxUnopenedCountChanged:(NSDictionary *)value {
+  [super emitOnInboxUnopenedCountChanged:value];
 }
 
 // Export class factory function for React Native component registration
