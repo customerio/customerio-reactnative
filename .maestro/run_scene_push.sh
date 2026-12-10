@@ -124,30 +124,65 @@ watchdog_pid=""
 watchdog_marker=""
 boot_pid=""
 installed_app=false
+# Each log capture in cleanup() gets this long; a stalled simulator can't hold the job past it.
+cleanup_log_seconds="${E2E_CLEANUP_LOG_SECONDS:-90}"
 current_phase="setup"
 enter_phase() {
   current_phase="$1"
   echo "==> phase: $current_phase"
 }
+# Runs a command with its output in a file and stops it after $1 seconds: TERM first, then KILL if it
+# ignores TERM. A stalled simulator can hang `simctl spawn` indefinitely, and the diagnostics must not
+# hang with it. Never fails, and never waits on a process that survives KILL.
+run_bounded() {
+  local limit="$1"
+  local out="$2"
+  local cmd_pid
+  local deadline
+  local grace
+  shift 2
+
+  "$@" > "$out" 2>&1 &
+  cmd_pid=$!
+  deadline=$((SECONDS + limit))
+  while kill -0 "$cmd_pid" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      pkill -TERM -P "$cmd_pid" >/dev/null 2>&1 || true
+      kill -TERM "$cmd_pid" >/dev/null 2>&1 || true
+      grace=$((SECONDS + 2))
+      while kill -0 "$cmd_pid" 2>/dev/null && ((SECONDS < grace)); do sleep 0.2; done
+      if kill -0 "$cmd_pid" 2>/dev/null; then
+        pkill -KILL -P "$cmd_pid" >/dev/null 2>&1 || true
+        kill -KILL "$cmd_pid" >/dev/null 2>&1 || true
+        sleep 0.5
+        kill -0 "$cmd_pid" 2>/dev/null && return 0
+      fi
+      break
+    fi
+    sleep 0.2
+  done
+  wait "$cmd_pid" 2>/dev/null || true
+}
+
 cleanup() {
   local exit_code=$?
   set +e
   if [[ "$exit_code" -ne 0 && -n "${RUNNER_TEMP:-}" ]] && \
     xcrun simctl list devices booted -j | jq -e --arg id "$device_id" \
       'any(.devices[][]; .udid == $id and .state == "Booted")' >/dev/null; then
-    xcrun simctl spawn "$device_id" log show \
+    run_bounded "$cleanup_log_seconds" "$RUNNER_TEMP/react-native-scene-maestro-device.log" \
+      xcrun simctl spawn "$device_id" log show \
       --last 15m \
       --style compact \
-      --predicate "process == '$APP_NAME'" \
-      > "$RUNNER_TEMP/react-native-scene-maestro-device.log" 2>&1 || true
+      --predicate "process == '$APP_NAME'"
     # The app launch path: RunningBoard submits the app's job to the simulator's launchd_sim.
     # Maestro's per-flow log has no launchd_sim lines and stops when Maestro exits, so keep both
     # sides here. SpringBoard's XCTest lines are Maestro's hierarchy polls and drown the rest.
-    xcrun simctl spawn "$device_id" log show \
+    run_bounded "$cleanup_log_seconds" "$RUNNER_TEMP/react-native-scene-maestro-launch-path.log" \
+      xcrun simctl spawn "$device_id" log show \
       --last 15m \
       --style compact \
-      --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"' \
-      > "$RUNNER_TEMP/react-native-scene-maestro-launch-path.log" 2>&1 || true
+      --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"'
   fi
   if [[ -n "$launch_watch_pid" ]]; then
     kill "$launch_watch_pid" >/dev/null 2>&1 || true
@@ -307,29 +342,6 @@ run_maestro() {
   flow_pid=""
   finish_maestro_watchdog || status=$?
   return "$status"
-}
-
-# Runs a command with its output in a file and kills it after $1 seconds. A stalled simulator can
-# hang `simctl spawn` indefinitely, and the diagnostics must not hang with it. Never fails.
-run_bounded() {
-  local limit="$1"
-  local out="$2"
-  local cmd_pid
-  local waited=0
-  shift 2
-
-  "$@" > "$out" 2>&1 &
-  cmd_pid=$!
-  while kill -0 "$cmd_pid" 2>/dev/null; do
-    if ((waited >= limit * 2)); then
-      pkill -P "$cmd_pid" >/dev/null 2>&1 || true
-      kill "$cmd_pid" >/dev/null 2>&1 || true
-      break
-    fi
-    sleep 0.5
-    waited=$((waited + 1))
-  done
-  wait "$cmd_pid" 2>/dev/null || true
 }
 
 # Diagnostics only; never changes the result. In scheduled run 48013704304 the cold tap reached
