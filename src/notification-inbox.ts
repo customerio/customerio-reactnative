@@ -139,8 +139,9 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
   /**
    * Gets how many inbox messages the current user has.
    *
-   * Reads what is on the device, never the server, so it always equals the number of messages
-   * {@link NotificationInbox.getMessages} returns for the same topic.
+   * Reads what is on the device, never the server. Counts the messages
+   * {@link NotificationInbox.getMessages} returns for the same topic, leaving out any whose
+   * `expiry` has passed.
    *
    * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
    *   Omit it to count every message.
@@ -154,8 +155,9 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
    * Gets how many inbox messages the current user has not opened yet, for example for an
    * app-icon or tab badge.
    *
-   * Reads what is on the device, never the server, so it always equals the number of messages
-   * {@link NotificationInbox.getMessages} returns for the same topic whose `opened` is `false`.
+   * Reads what is on the device, never the server. Counts the messages
+   * {@link NotificationInbox.getMessages} returns for the same topic whose `opened` is `false`,
+   * leaving out any whose `expiry` has passed.
    *
    * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
    *   Omit it to count every message.
@@ -170,7 +172,10 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
    *
    * The listener is called with the current count right after subscribing, then again only when
    * the count changes, including 0 when the user logs out or the profile is reset. The count
-   * always equals {@link NotificationInbox.getUnopenedCount} for the same topic.
+   * always equals {@link NotificationInbox.getUnopenedCount} for the same topic, so expired
+   * messages are left out. A message expiring is not an inbox change on its own, so the count
+   * catches up at the next change; subscribe again (for example when the app comes to the
+   * foreground) for a fresh value.
    *
    * Subscribe after `CustomerIO.initialize` with in-app messaging: a subscription made before
    * then never receives a count, the same as {@link NotificationInbox.subscribeToMessages}.
@@ -242,7 +247,8 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
 
   /**
    * Marks every inbox message that is unopened right now as opened, for a "mark all as read"
-   * action.
+   * action. Acts on the messages {@link NotificationInbox.getUnopenedCount} counts, so expired
+   * messages are left as they are.
    *
    * Each message goes through the same path as {@link NotificationInbox.markMessageOpened}, so
    * each one is synced with the server and reports its opened metric. Messages that arrive while
