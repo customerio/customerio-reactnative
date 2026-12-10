@@ -119,6 +119,7 @@ package_dir=""
 derived_data=""
 flow_log=""
 flow_pid=""
+launch_watch_pid=""
 watchdog_pid=""
 watchdog_marker=""
 boot_pid=""
@@ -139,6 +140,18 @@ cleanup() {
       --style compact \
       --predicate "process == '$APP_NAME'" \
       > "$RUNNER_TEMP/react-native-scene-maestro-device.log" 2>&1 || true
+    # The app launch path: RunningBoard submits the app's job to the simulator's launchd_sim.
+    # Maestro's per-flow log has no launchd_sim lines and stops when Maestro exits, so keep both
+    # sides here. SpringBoard's XCTest lines are Maestro's hierarchy polls and drown the rest.
+    xcrun simctl spawn "$device_id" log show \
+      --last 15m \
+      --style compact \
+      --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"' \
+      > "$RUNNER_TEMP/react-native-scene-maestro-launch-path.log" 2>&1 || true
+  fi
+  if [[ -n "$launch_watch_pid" ]]; then
+    kill "$launch_watch_pid" >/dev/null 2>&1 || true
+    wait "$launch_watch_pid" 2>/dev/null || true
   fi
   if [[ -n "$flow_pid" ]]; then
     kill "$flow_pid" >/dev/null 2>&1 || true
@@ -296,6 +309,55 @@ run_maestro() {
   return "$status"
 }
 
+# Diagnostics only; never changes the result. In scheduled run 48013704304 the cold tap reached
+# RunningBoard ("Creating and launching job"), but the app's job never started for 70s
+# (MBL-3031). Once Maestro reports the tap, wait launch_watch_seconds for the app to have a pid;
+# if it has none, capture the launch path while Maestro is still waiting on the app:
+# - launchctl list: whether launchd_sim has the app's job, and its pid or "-"
+# - sample of runningboardd and launchd_sim: where each is blocked. Simulator processes are host
+#   processes, so the host's sample reads them; `simctl spawn ... sample` cannot.
+launch_watch_seconds="${E2E_LAUNCH_WATCH_SECONDS:-15}"
+watch_app_launch() {
+  local flow_log_path="$1"
+  local out_dir="$2"
+  local maestro_pid="$3"
+  local app_row=""
+  local i
+  local pid
+
+  # Stop waiting once the Maestro call exits, so a flow that fails before the tap isn't held up.
+  for _ in {1..240}; do
+    grep -q 'Tap on id: NotificationShortLookView.*COMPLETED' "$flow_log_path" 2>/dev/null && break
+    kill -0 "$maestro_pid" 2>/dev/null || return 0
+    sleep 0.5
+  done
+  grep -q 'Tap on id: NotificationShortLookView.*COMPLETED' "$flow_log_path" 2>/dev/null || return 0
+  for ((i = 0; i < launch_watch_seconds * 2; i++)); do
+    app_row="$(xcrun simctl spawn "$device_id" launchctl list 2>/dev/null \
+      | awk -v label="UIKitApplication:${APP_ID}[" 'index($3, label) == 1 && $1 != "-" { print; exit }' || true)"
+    [[ -n "$app_row" ]] && return 0
+    sleep 0.5
+  done
+
+  mkdir -p "$out_dir"
+  echo "::warning::$APP_ID had no pid ${launch_watch_seconds}s after the notification tap; saving launch diagnostics to $out_dir"
+  {
+    date -u '+%Y-%m-%dT%H:%M:%SZ'
+    xcrun simctl spawn "$device_id" launchctl list 2>&1
+  } > "$out_dir/launchctl-list.txt" || true
+  pid="$(awk '$3 == "com.apple.runningboardd" { print $1; exit }' "$out_dir/launchctl-list.txt" || true)"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    /usr/bin/sample "$pid" 3 -file "$out_dir/sample-runningboardd.txt" >/dev/null 2>&1 || true
+  fi
+  pid="$(pgrep -f "launchd_sim .*/Devices/$device_id/" | head -n 1 || true)"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    /usr/bin/sample "$pid" 3 -file "$out_dir/sample-launchd_sim.txt" >/dev/null 2>&1 || true
+  fi
+  xcrun simctl spawn "$device_id" log show --last 2m --style compact \
+    --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"' \
+    > "$out_dir/launch-path.log" 2>&1 || true
+}
+
 run_notification_flow() {
   local flow="$1"
   local payload="$2"
@@ -356,8 +418,13 @@ run_notification_flow() {
     return 1
   fi
   printf '%s\n' "$push_output"
+  watch_app_launch "$flow_log" \
+    "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/react-native-scene-maestro-launch-stall-$current_phase-$flow_name" "$flow_pid" &
+  launch_watch_pid=$!
   wait "$flow_pid" || status=$?
   flow_pid=""
+  wait "$launch_watch_pid" 2>/dev/null || true
+  launch_watch_pid=""
   finish_maestro_watchdog || return "$?"
   if [[ "$status" -ne 0 ]]; then
     return 1
