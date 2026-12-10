@@ -252,8 +252,8 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
    *
    * Each message goes through the same path as {@link NotificationInbox.markMessageOpened}, so
    * each one is synced with the server and reports its opened metric. Messages that arrive while
-   * it runs are left unopened. Nothing is marked if the user changes or logs out before the marks
-   * are applied.
+   * it runs are left unopened. If the user changes or logs out while it runs, it stops, so no
+   * message is marked for the new user. Messages it already marked stay marked.
    *
    * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
    *   Omit it to mark every message.
