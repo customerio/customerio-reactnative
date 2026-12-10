@@ -309,6 +309,29 @@ run_maestro() {
   return "$status"
 }
 
+# Runs a command with its output in a file and kills it after $1 seconds. A stalled simulator can
+# hang `simctl spawn` indefinitely, and the diagnostics must not hang with it. Never fails.
+run_bounded() {
+  local limit="$1"
+  local out="$2"
+  local cmd_pid
+  local waited=0
+  shift 2
+
+  "$@" > "$out" 2>&1 &
+  cmd_pid=$!
+  while kill -0 "$cmd_pid" 2>/dev/null; do
+    if ((waited >= limit * 2)); then
+      pkill -P "$cmd_pid" >/dev/null 2>&1 || true
+      kill "$cmd_pid" >/dev/null 2>&1 || true
+      break
+    fi
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+  wait "$cmd_pid" 2>/dev/null || true
+}
+
 # Diagnostics only; never changes the result. In scheduled run 48013704304 the cold tap reached
 # RunningBoard ("Creating and launching job"), but the app's job never started for 70s
 # (MBL-3031). Once Maestro reports the tap, wait launch_watch_seconds for the app to have a pid;
@@ -316,46 +339,57 @@ run_maestro() {
 # - launchctl list: whether launchd_sim has the app's job, and its pid or "-"
 # - sample of runningboardd and launchd_sim: where each is blocked. Simulator processes are host
 #   processes, so the host's sample reads them; `simctl spawn ... sample` cannot.
+# Deadlines are elapsed seconds, and every simulator call is bounded, so a stalled simulator (the
+# case this exists for) can't stretch the deadline. The watcher also stops when Maestro exits.
 launch_watch_seconds="${E2E_LAUNCH_WATCH_SECONDS:-15}"
 watch_app_launch() {
   local flow_log_path="$1"
   local out_dir="$2"
   local maestro_pid="$3"
-  local app_row=""
-  local i
+  local tap_pattern='Tap on id: NotificationShortLookView.*COMPLETED'
+  local started="$SECONDS"
+  local probe
   local pid
 
   # Stop waiting once the Maestro call exits, so a flow that fails before the tap isn't held up.
-  for _ in {1..240}; do
-    grep -q 'Tap on id: NotificationShortLookView.*COMPLETED' "$flow_log_path" 2>/dev/null && break
+  until grep -q "$tap_pattern" "$flow_log_path" 2>/dev/null; do
     kill -0 "$maestro_pid" 2>/dev/null || return 0
-    sleep 0.5
-  done
-  grep -q 'Tap on id: NotificationShortLookView.*COMPLETED' "$flow_log_path" 2>/dev/null || return 0
-  for ((i = 0; i < launch_watch_seconds * 2; i++)); do
-    app_row="$(xcrun simctl spawn "$device_id" launchctl list 2>/dev/null \
-      | awk -v label="UIKitApplication:${APP_ID}[" 'index($3, label) == 1 && $1 != "-" { print; exit }' || true)"
-    [[ -n "$app_row" ]] && return 0
+    ((SECONDS - started < 120)) || return 0
     sleep 0.5
   done
 
+  probe="$(mktemp)"
+  started="$SECONDS"
+  while ((SECONDS - started < launch_watch_seconds)); do
+    kill -0 "$maestro_pid" 2>/dev/null || { rm -f "$probe"; return 0; }
+    run_bounded 3 "$probe" xcrun simctl spawn "$device_id" launchctl list
+    if [[ -n "$(awk -v label="UIKitApplication:${APP_ID}[" 'index($3, label) == 1 && $1 != "-" { print; exit }' "$probe")" ]]; then
+      # Running in time: nothing to capture. Running only after the threshold passed was still a stall.
+      if ((SECONDS - started < launch_watch_seconds)); then
+        rm -f "$probe"
+        return 0
+      fi
+      break
+    fi
+    sleep 0.5
+  done
+  rm -f "$probe"
+  kill -0 "$maestro_pid" 2>/dev/null || return 0
+
   mkdir -p "$out_dir"
-  echo "::warning::$APP_ID had no pid ${launch_watch_seconds}s after the notification tap; saving launch diagnostics to $out_dir"
-  {
-    date -u '+%Y-%m-%dT%H:%M:%SZ'
-    xcrun simctl spawn "$device_id" launchctl list 2>&1
-  } > "$out_dir/launchctl-list.txt" || true
+  echo "::warning::$APP_ID had no pid within ${launch_watch_seconds}s of the notification tap; saving launch diagnostics to $out_dir"
+  date -u '+%Y-%m-%dT%H:%M:%SZ' > "$out_dir/captured-at.txt"
+  run_bounded 5 "$out_dir/launchctl-list.txt" xcrun simctl spawn "$device_id" launchctl list
   pid="$(awk '$3 == "com.apple.runningboardd" { print $1; exit }' "$out_dir/launchctl-list.txt" || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
-    /usr/bin/sample "$pid" 3 -file "$out_dir/sample-runningboardd.txt" >/dev/null 2>&1 || true
+    run_bounded 10 /dev/null /usr/bin/sample "$pid" 3 -file "$out_dir/sample-runningboardd.txt"
   fi
   pid="$(pgrep -f "launchd_sim .*/Devices/$device_id/" | head -n 1 || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
-    /usr/bin/sample "$pid" 3 -file "$out_dir/sample-launchd_sim.txt" >/dev/null 2>&1 || true
+    run_bounded 10 /dev/null /usr/bin/sample "$pid" 3 -file "$out_dir/sample-launchd_sim.txt"
   fi
-  xcrun simctl spawn "$device_id" log show --last 2m --style compact \
-    --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"' \
-    > "$out_dir/launch-path.log" 2>&1 || true
+  run_bounded 30 "$out_dir/launch-path.log" xcrun simctl spawn "$device_id" log show --last 2m --style compact \
+    --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"'
 }
 
 run_notification_flow() {
@@ -423,6 +457,12 @@ run_notification_flow() {
   launch_watch_pid=$!
   wait "$flow_pid" || status=$?
   flow_pid=""
+  # The watcher stops with Maestro; this bounds it if a capture is still running.
+  for _ in {1..120}; do
+    kill -0 "$launch_watch_pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill "$launch_watch_pid" >/dev/null 2>&1 || true
   wait "$launch_watch_pid" 2>/dev/null || true
   launch_watch_pid=""
   finish_maestro_watchdog || return "$?"
