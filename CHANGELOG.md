@@ -1,3 +1,9 @@
+## [8.2.0](https://github.com/customerio/customerio-reactnative/compare/8.1.1...8.2.0) (2026-12-11)
+
+### Features
+
+* add inbox counts, an unopened count listener and mark all as opened ([#723](https://github.com/customerio/customerio-reactnative/issues/723)) ([2416132](https://github.com/customerio/customerio-reactnative/commit/2416132a46d7f6d3d77b48a65bced21b3468234c))
+
 ## [8.1.1](https://github.com/customerio/customerio-reactnative/compare/8.1.0...8.1.1) (2026-12-11)
 
 ### Bug Fixes
