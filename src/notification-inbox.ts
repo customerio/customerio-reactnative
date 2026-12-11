@@ -1,7 +1,11 @@
 import { type EventSubscription } from 'react-native';
 import { NativeLoggerListener } from './native-logger-listener';
 import NativeCustomerIOMessagingInApp from './specs/modules/NativeCustomerIOMessagingInApp';
-import type { InboxMessage, NotificationInboxChangeListener } from './types';
+import type {
+  InboxMessage,
+  NotificationInboxChangeListener,
+  NotificationInboxUnopenedCountListener,
+} from './types';
 import { ensureNativeModule } from './utils/native-bridge';
 
 // Reference to the native CustomerIO In-App Messaging module
@@ -23,6 +27,13 @@ interface NotificationInboxPublicSpec {
   markMessageUnopened(message: InboxMessage): void;
   markMessageDeleted(message: InboxMessage): void;
   trackMessageClicked(message: InboxMessage, actionName?: string): void;
+  getTotalCount(topic?: string): Promise<number>;
+  getUnopenedCount(topic?: string): Promise<number>;
+  subscribeToUnopenedCount(
+    listener: NotificationInboxUnopenedCountListener,
+    topic?: string
+  ): EventSubscription;
+  markAllMessagesOpened(topic?: string): Promise<void>;
 }
 
 /**
@@ -34,7 +45,25 @@ interface NotificationInboxPublicSpec {
 export type NotificationInboxSpec =
   | keyof NotificationInboxPublicSpec
   | 'subscribeToMessagesChanged'
-  | 'setupInboxListener';
+  | 'setupInboxListener'
+  | 'registerUnopenedCountListener'
+  | 'unregisterUnopenedCountListener'
+  | 'onInboxUnopenedCountChanged';
+
+/** Identifies each unopened count subscription to the native side. */
+let nextUnopenedCountSubscriptionId = 0;
+
+/**
+ * Returns a subscription that does nothing, used when attaching a listener fails.
+ */
+function noopSubscription(): EventSubscription {
+  return {
+    remove: () => {},
+    eventType: '',
+    key: 0,
+    subscriber: null as any,
+  } as EventSubscription;
+}
 
 /**
  * Helper function to parse raw inbox message from native layer
@@ -103,13 +132,96 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
         error
       );
       // Return a no-op subscription to maintain backwards compatibility
-      return {
-        remove: () => {},
-        eventType: '',
-        key: 0,
-        subscriber: null as any,
-      } as EventSubscription;
+      return noopSubscription();
     }
+  }
+
+  /**
+   * Gets how many inbox messages the current user has.
+   *
+   * Reads what is on the device, never the server. Counts the messages
+   * {@link NotificationInbox.getMessages} returns for the same topic, leaving out any whose
+   * `expiry` has passed.
+   *
+   * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
+   *   Omit it to count every message.
+   * @returns The number of inbox messages, or 0 when no user is identified.
+   */
+  async getTotalCount(topic?: string): Promise<number> {
+    return nativeModule.getTotalCount(topic);
+  }
+
+  /**
+   * Gets how many inbox messages the current user has not opened yet, for example for an
+   * app-icon or tab badge.
+   *
+   * Reads what is on the device, never the server. Counts the messages
+   * {@link NotificationInbox.getMessages} returns for the same topic whose `opened` is `false`,
+   * leaving out any whose `expiry` has passed.
+   *
+   * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
+   *   Omit it to count every message.
+   * @returns The number of unopened inbox messages, or 0 when no user is identified.
+   */
+  async getUnopenedCount(topic?: string): Promise<number> {
+    return nativeModule.getUnopenedCount(topic);
+  }
+
+  /**
+   * Subscribes to the number of unopened inbox messages, for keeping a badge current.
+   *
+   * The listener is called with the current count right after subscribing, then again only when
+   * the count changes, including 0 when the user logs out or the profile is reset. The count
+   * always equals {@link NotificationInbox.getUnopenedCount} for the same topic, so expired
+   * messages are left out. A message expiring is not an inbox change on its own, so the count
+   * catches up at the next change; subscribe again (for example when the app comes to the
+   * foreground) for a fresh value.
+   *
+   * Subscribe after `CustomerIO.initialize` with in-app messaging: a subscription made before
+   * then never receives a count, the same as {@link NotificationInbox.subscribeToMessages}.
+   *
+   * @param listener - Receives the unopened count.
+   * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
+   *   Omit it to count every message.
+   * @returns An EventSubscription; call `.remove()` to stop listening.
+   */
+  subscribeToUnopenedCount(
+    listener: NotificationInboxUnopenedCountListener,
+    topic?: string
+  ): EventSubscription {
+    const subscriptionId = ++nextUnopenedCountSubscriptionId;
+    let removed = false;
+    // Every subscription's counts arrive on the same event, tagged with the subscription's id.
+    // React Native can still run a callback it queued before remove(), hence the removed check.
+    const emitter = (data: any) => {
+      if (!removed && data.subscriptionId === subscriptionId) {
+        listener.onUnopenedCountChanged(data.count);
+      }
+    };
+
+    let subscription: EventSubscription | undefined;
+    try {
+      subscription = nativeModule.onInboxUnopenedCountChanged(emitter);
+      nativeModule.registerUnopenedCountListener(subscriptionId, topic);
+    } catch (error) {
+      subscription?.remove();
+      NativeLoggerListener.warn(
+        'Failed to attach inbox unopened count listener:',
+        error
+      );
+      return noopSubscription();
+    }
+
+    const originalRemove = subscription.remove.bind(subscription);
+    subscription.remove = () => {
+      if (removed) {
+        return;
+      }
+      removed = true;
+      originalRemove();
+      nativeModule.unregisterUnopenedCountListener(subscriptionId);
+    };
+    return subscription;
   }
 
   /**
@@ -131,6 +243,25 @@ export class NotificationInbox implements NotificationInboxPublicSpec {
    */
   markMessageDeleted(message: InboxMessage) {
     nativeModule.markMessageDeleted(message);
+  }
+
+  /**
+   * Marks every inbox message that is unopened right now as opened, for a "mark all as read"
+   * action. Acts on the messages {@link NotificationInbox.getUnopenedCount} counts, so expired
+   * messages are left as they are.
+   *
+   * Each message goes through the same path as {@link NotificationInbox.markMessageOpened}, so
+   * each one is synced with the server and reports its opened metric. Messages that arrive while
+   * it runs are left unopened. If the user changes or logs out while it runs, it stops, so no
+   * message is marked for the new user. Messages it already marked stay marked.
+   *
+   * @param topic - Optional topic filter, matched the same way as `getMessages` (case-insensitive).
+   *   Omit it to mark every message.
+   * @returns A promise that resolves once the messages show as opened on the device, so a count
+   *   read after it resolves reflects the change. Server sync finishes in the background.
+   */
+  async markAllMessagesOpened(topic?: string): Promise<void> {
+    await nativeModule.markAllMessagesOpened(topic);
   }
 
   /**

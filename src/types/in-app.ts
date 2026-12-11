@@ -106,3 +106,16 @@ export interface InboxMessage {
 export type NotificationInboxChangeListener = {
   onMessagesChanged: (messages: InboxMessage[]) => void;
 };
+
+/**
+ * Listener for the number of unopened notification inbox messages, for example to drive an
+ * app-icon or tab badge.
+ *
+ * Called with the current count as soon as it is subscribed, then again only when the count
+ * changes, including 0 when the user logs out or the profile is reset.
+ *
+ * @public
+ */
+export type NotificationInboxUnopenedCountListener = {
+  onUnopenedCountChanged: (count: number) => void;
+};

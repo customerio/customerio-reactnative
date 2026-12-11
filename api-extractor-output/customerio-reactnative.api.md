@@ -376,10 +376,14 @@ export enum ModalPresentationAndroid {
 // @public
 export class NotificationInbox implements NotificationInboxPublicSpec {
     getMessages(topic?: string): Promise<InboxMessage[]>;
+    getTotalCount(topic?: string): Promise<number>;
+    getUnopenedCount(topic?: string): Promise<number>;
+    markAllMessagesOpened(topic?: string): Promise<void>;
     markMessageDeleted(message: InboxMessage): void;
     markMessageOpened(message: InboxMessage): void;
     markMessageUnopened(message: InboxMessage): void;
     subscribeToMessages(listener: NotificationInboxChangeListener, topic?: string): EventSubscription;
+    subscribeToUnopenedCount(listener: NotificationInboxUnopenedCountListener, topic?: string): EventSubscription;
     trackMessageClicked(message: InboxMessage, actionName?: string): void;
 }
 
@@ -404,6 +408,11 @@ export interface NotificationInboxBellViewProps extends Omit<NativeProps_2, 'onT
 // @public
 export type NotificationInboxChangeListener = {
     onMessagesChanged: (messages: InboxMessage[]) => void;
+};
+
+// @public
+export type NotificationInboxUnopenedCountListener = {
+    onUnopenedCountChanged: (count: number) => void;
 };
 
 // @public (undocumented)
