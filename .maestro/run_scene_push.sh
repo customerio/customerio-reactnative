@@ -119,26 +119,74 @@ package_dir=""
 derived_data=""
 flow_log=""
 flow_pid=""
+launch_watch_pid=""
 watchdog_pid=""
 watchdog_marker=""
 boot_pid=""
 installed_app=false
+# Each log capture in cleanup() gets this long; a stalled simulator can't hold the job past it.
+cleanup_log_seconds="${E2E_CLEANUP_LOG_SECONDS:-90}"
 current_phase="setup"
 enter_phase() {
   current_phase="$1"
   echo "==> phase: $current_phase"
 }
+# Runs a command with its output in a file and stops it after $1 seconds: TERM first, then KILL if it
+# ignores TERM. A stalled simulator can hang `simctl spawn` indefinitely, and the diagnostics must not
+# hang with it. Never fails, and never waits on a process that survives KILL.
+run_bounded() {
+  local limit="$1"
+  local out="$2"
+  local cmd_pid
+  local deadline
+  local grace
+  shift 2
+
+  "$@" > "$out" 2>&1 &
+  cmd_pid=$!
+  deadline=$((SECONDS + limit))
+  while kill -0 "$cmd_pid" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      pkill -TERM -P "$cmd_pid" >/dev/null 2>&1 || true
+      kill -TERM "$cmd_pid" >/dev/null 2>&1 || true
+      grace=$((SECONDS + 2))
+      while kill -0 "$cmd_pid" 2>/dev/null && ((SECONDS < grace)); do sleep 0.2; done
+      if kill -0 "$cmd_pid" 2>/dev/null; then
+        pkill -KILL -P "$cmd_pid" >/dev/null 2>&1 || true
+        kill -KILL "$cmd_pid" >/dev/null 2>&1 || true
+        sleep 0.5
+        kill -0 "$cmd_pid" 2>/dev/null && return 0
+      fi
+      break
+    fi
+    sleep 0.2
+  done
+  wait "$cmd_pid" 2>/dev/null || true
+}
+
 cleanup() {
   local exit_code=$?
   set +e
   if [[ "$exit_code" -ne 0 && -n "${RUNNER_TEMP:-}" ]] && \
     xcrun simctl list devices booted -j | jq -e --arg id "$device_id" \
       'any(.devices[][]; .udid == $id and .state == "Booted")' >/dev/null; then
-    xcrun simctl spawn "$device_id" log show \
+    run_bounded "$cleanup_log_seconds" "$RUNNER_TEMP/react-native-scene-maestro-device.log" \
+      xcrun simctl spawn "$device_id" log show \
       --last 15m \
       --style compact \
-      --predicate "process == '$APP_NAME'" \
-      > "$RUNNER_TEMP/react-native-scene-maestro-device.log" 2>&1 || true
+      --predicate "process == '$APP_NAME'"
+    # The app launch path: RunningBoard submits the app's job to the simulator's launchd_sim.
+    # Maestro's per-flow log has no launchd_sim lines and stops when Maestro exits, so keep both
+    # sides here. SpringBoard's XCTest lines are Maestro's hierarchy polls and drown the rest.
+    run_bounded "$cleanup_log_seconds" "$RUNNER_TEMP/react-native-scene-maestro-launch-path.log" \
+      xcrun simctl spawn "$device_id" log show \
+      --last 15m \
+      --style compact \
+      --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"'
+  fi
+  if [[ -n "$launch_watch_pid" ]]; then
+    kill "$launch_watch_pid" >/dev/null 2>&1 || true
+    wait "$launch_watch_pid" 2>/dev/null || true
   fi
   if [[ -n "$flow_pid" ]]; then
     kill "$flow_pid" >/dev/null 2>&1 || true
@@ -296,6 +344,66 @@ run_maestro() {
   return "$status"
 }
 
+# Diagnostics only; never changes the result. In scheduled run 48013704304 the cold tap reached
+# RunningBoard ("Creating and launching job"), but the app's job never started for 70s
+# (MBL-3031). Once Maestro reports the tap, wait launch_watch_seconds for the app to have a pid;
+# if it has none, capture the launch path while Maestro is still waiting on the app:
+# - launchctl list: whether launchd_sim has the app's job, and its pid or "-"
+# - sample of runningboardd and launchd_sim: where each is blocked. Simulator processes are host
+#   processes, so the host's sample reads them; `simctl spawn ... sample` cannot.
+# Deadlines are elapsed seconds, and every simulator call is bounded, so a stalled simulator (the
+# case this exists for) can't stretch the deadline. The watcher also stops when Maestro exits.
+launch_watch_seconds="${E2E_LAUNCH_WATCH_SECONDS:-15}"
+watch_app_launch() {
+  local flow_log_path="$1"
+  local out_dir="$2"
+  local maestro_pid="$3"
+  local tap_pattern='Tap on id: NotificationShortLookView.*COMPLETED'
+  local started="$SECONDS"
+  local probe
+  local pid
+
+  # Stop waiting once the Maestro call exits, so a flow that fails before the tap isn't held up.
+  until grep -q "$tap_pattern" "$flow_log_path" 2>/dev/null; do
+    kill -0 "$maestro_pid" 2>/dev/null || return 0
+    ((SECONDS - started < 120)) || return 0
+    sleep 0.5
+  done
+
+  probe="$(mktemp)"
+  started="$SECONDS"
+  while ((SECONDS - started < launch_watch_seconds)); do
+    kill -0 "$maestro_pid" 2>/dev/null || { rm -f "$probe"; return 0; }
+    run_bounded 3 "$probe" xcrun simctl spawn "$device_id" launchctl list
+    if [[ -n "$(awk -v label="UIKitApplication:${APP_ID}[" 'index($3, label) == 1 && $1 != "-" { print; exit }' "$probe")" ]]; then
+      # Running in time: nothing to capture. Running only after the threshold passed was still a stall.
+      if ((SECONDS - started < launch_watch_seconds)); then
+        rm -f "$probe"
+        return 0
+      fi
+      break
+    fi
+    sleep 0.5
+  done
+  rm -f "$probe"
+  kill -0 "$maestro_pid" 2>/dev/null || return 0
+
+  mkdir -p "$out_dir"
+  echo "::warning::$APP_ID had no pid within ${launch_watch_seconds}s of the notification tap; saving launch diagnostics to $out_dir"
+  date -u '+%Y-%m-%dT%H:%M:%SZ' > "$out_dir/captured-at.txt"
+  run_bounded 5 "$out_dir/launchctl-list.txt" xcrun simctl spawn "$device_id" launchctl list
+  pid="$(awk '$3 == "com.apple.runningboardd" { print $1; exit }' "$out_dir/launchctl-list.txt" || true)"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    run_bounded 10 /dev/null /usr/bin/sample "$pid" 3 -file "$out_dir/sample-runningboardd.txt"
+  fi
+  pid="$(pgrep -f "launchd_sim .*/Devices/$device_id/" | head -n 1 || true)"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    run_bounded 10 /dev/null /usr/bin/sample "$pid" 3 -file "$out_dir/sample-launchd_sim.txt"
+  fi
+  run_bounded 30 "$out_dir/launch-path.log" xcrun simctl spawn "$device_id" log show --last 2m --style compact \
+    --predicate 'process IN {"runningboardd", "launchd_sim", "SpringBoard", "testmanagerd"} AND NOT subsystem == "com.apple.dt.xctest"'
+}
+
 run_notification_flow() {
   local flow="$1"
   local payload="$2"
@@ -356,8 +464,19 @@ run_notification_flow() {
     return 1
   fi
   printf '%s\n' "$push_output"
+  watch_app_launch "$flow_log" \
+    "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/react-native-scene-maestro-launch-stall-$current_phase-$flow_name" "$flow_pid" &
+  launch_watch_pid=$!
   wait "$flow_pid" || status=$?
   flow_pid=""
+  # The watcher stops with Maestro; this bounds it if a capture is still running.
+  for _ in {1..120}; do
+    kill -0 "$launch_watch_pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill "$launch_watch_pid" >/dev/null 2>&1 || true
+  wait "$launch_watch_pid" 2>/dev/null || true
+  launch_watch_pid=""
   finish_maestro_watchdog || return "$?"
   if [[ "$status" -ne 0 ]]; then
     return 1
