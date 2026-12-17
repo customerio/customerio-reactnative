@@ -6,6 +6,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import io.customer.datapipelines.config.ScreenView
 import io.customer.reactnative.sdk.constant.Keys
+import io.customer.reactnative.sdk.extension.getIntValue
 import io.customer.reactnative.sdk.extension.getTypedValue
 import io.customer.reactnative.sdk.extension.toMap
 import io.customer.reactnative.sdk.geofence.NativeGeofenceModule
@@ -79,9 +80,9 @@ class NativeCustomerIOModule(
                     ?.let { autoTrackDeviceAttributes(it) }
                 packageConfig.getTypedValue<String>(Keys.Config.MIGRATION_SITE_ID)
                     ?.let { migrationSiteId(it) }
-                packageConfig.getTypedValue<Int>(Keys.Config.FLUSH_AT)
+                packageConfig.getIntValue(Keys.Config.FLUSH_AT)
                     ?.let { flushAt(it) }
-                packageConfig.getTypedValue<Int>(Keys.Config.FLUSH_INTERVAL)
+                packageConfig.getIntValue(Keys.Config.FLUSH_INTERVAL)
                     ?.let { flushInterval(it) }
                 packageConfig.getTypedValue<Boolean>(Keys.Config.TRACK_APP_LIFECYCLE_EVENTS)
                     ?.let { trackApplicationLifecycleEvents(it) }

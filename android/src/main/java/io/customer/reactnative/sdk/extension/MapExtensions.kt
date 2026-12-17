@@ -17,6 +17,12 @@ internal inline fun <reified V> Map<String, Any?>?.getTypedValue(key: String): V
     return this?.get(key) as? V
 }
 
+// Retrieves an Int from the map. JS numbers cross the bridge as Double, so a direct `as? Int`
+// cast returns null; read the value as Number and convert it instead.
+internal fun Map<String, Any?>?.getIntValue(key: String): Int? {
+    return getTypedValue<Number>(key)?.toInt()
+}
+
 /**
  * Converts Kotlin Map to WritableMap for React Native, handling nested maps/arrays recursively.
  * Long values are converted to Double since JavaScript doesn't have type Long.
