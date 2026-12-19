@@ -49,6 +49,9 @@
     "node": ">=20"
   },
   "overrides": {
-    "react-native-screens": "$react-native-screens"
+    "react-native-screens": "$react-native-screens",
+    "babel-plugin-module-resolver": {
+      "minimatch": "^11.0.19"
+    }
   }
 }
