@@ -6,6 +6,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import io.customer.datapipelines.config.ScreenView
 import io.customer.reactnative.sdk.constant.Keys
+import io.customer.reactnative.sdk.extension.getFlushIntervalSeconds
 import io.customer.reactnative.sdk.extension.getIntValue
 import io.customer.reactnative.sdk.extension.getTypedValue
 import io.customer.reactnative.sdk.extension.toMap
@@ -82,7 +83,7 @@ class NativeCustomerIOModule(
                     ?.let { migrationSiteId(it) }
                 packageConfig.getIntValue(Keys.Config.FLUSH_AT)
                     ?.let { flushAt(it) }
-                packageConfig.getIntValue(Keys.Config.FLUSH_INTERVAL)
+                packageConfig.getFlushIntervalSeconds(Keys.Config.FLUSH_INTERVAL)
                     ?.let { flushInterval(it) }
                 packageConfig.getTypedValue<Boolean>(Keys.Config.TRACK_APP_LIFECYCLE_EVENTS)
                     ?.let { trackApplicationLifecycleEvents(it) }
