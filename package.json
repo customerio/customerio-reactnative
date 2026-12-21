@@ -85,7 +85,7 @@
     "eslint-plugin-prettier": "^5.2.6",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-native": "^5.0.0",
-    "jest": "^29.7.0",
+    "jest": "^30.5.2",
     "prettier": "^3.5.3",
     "react": "19.2.0",
     "react-native": "^0.83.0",
@@ -132,7 +132,17 @@
   },
   "overrides": {
     "lodash": "4.18.1",
-    "@eslint/plugin-kit": "0.3.4"
+    "@eslint/plugin-kit": "0.3.4",
+    "glob": "^14.0.9",
+    "jest": {
+      "minimatch": "^11.0.19"
+    },
+    "@microsoft/api-extractor": {
+      "minimatch": "^11.0.19"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.19"
+    }
   },
   "codegenConfig": {
     "name": "RNCustomerIOSpec",
