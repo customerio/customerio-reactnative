@@ -53,18 +53,14 @@ the card images.
    </dict>
    ```
 
-4. Add customerio-ios's **MessagingPushCarousel** product to the target. It works with either push provider.
-   - **CocoaPods:** add the target to your `Podfile` and run `pod install`:
+4. Add customerio-ios's Swift package to the extension. In Xcode, open **File > Add Package Dependencies**, enter
+   `https://github.com/customerio/customerio-ios.git`, choose **Up to Next Major Version** from the major version of
+   the `cioNativeiOSSdkVersion` in `node_modules/customerio-reactnative/package.json` (for example `5.0.0`), and add
+   **MessagingPushCarousel** to the extension target only. If your project already has the package, for example for
+   another extension, add the product in the new target's **General > Frameworks and Libraries** instead.
 
-     ```ruby
-     target 'PushCarouselContentExtension' do
-       pod 'customerio-reactnative-richpush/carousel', :path => '../node_modules/customerio-reactnative'
-     end
-     ```
-
-   - **Swift Package Manager mode:** add **MessagingPushCarousel** from the `customerio-ios` package to the
-     extension target, the same way as your other extensions' products
-     ([Add customerio-ios to your app extensions](migrate-7-to-8.md#b3-add-customerio-ios-to-your-app-extensions)).
+   This step is the same with CocoaPods and in Swift Package Manager mode, and with APN and FCM. The extension needs no
+   entry in your `Podfile`.
 
 5. Add one App Group to the app, the Notification Service Extension and the new extension (**Signing &
    Capabilities > App Groups**). If you already set an App Group for rich push, use that one. Use the same group in

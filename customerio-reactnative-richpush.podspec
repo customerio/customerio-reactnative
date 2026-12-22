@@ -8,13 +8,9 @@ customerio_ios_version = package["cioNativeiOSSdkVersion"].to_s.sub(/\A=\s*/, ""
 #   target 'NotificationService' do
 #     pod 'customerio-reactnative-richpush/apn', :path => '../node_modules/customerio-reactnative'  # or /fcm
 #   end
-# and for a push carousel's Notification Content Extension, whichever push provider the app uses:
-#   target 'PushCarouselContentExtension' do
-#     pod 'customerio-reactnative-richpush/carousel', :path => '../node_modules/customerio-reactnative'
-#   end
-# It links customerio-ios's MessagingPushAPN, MessagingPushFCM or MessagingPushCarousel product from its Swift
-# package (no Customer.io pod) and compiles none of the React Native bridge, which an extension can't use. It
-# registers itself, so it also works in a Podfile where only the extension uses CocoaPods.
+# It links customerio-ios's MessagingPushAPN or MessagingPushFCM product from its Swift package (no Customer.io pod)
+# and compiles none of the React Native bridge, which an extension can't use. It registers itself, so it also
+# works in a Podfile where only the extension uses CocoaPods.
 Pod::Spec.new do |s|
   s.name         = "customerio-reactnative-richpush"
   s.version      = package["version"]
@@ -35,13 +31,13 @@ Pod::Spec.new do |s|
   # As in 7.x: APN unless the Podfile names /fcm. Each subspec carries the placeholder source: CocoaPods refuses an
   # empty subspec, and creates an Xcode target only for a pod with sources.
   s.default_subspec = "apn"
-  %w[apn fcm carousel].each do |name|
+  %w[apn fcm].each do |name|
     s.subspec(name) { |ss| ss.source_files = "ios/richpush/*.{h,m}" }
   end
 
   CustomerIO::SwiftPackages.register(s.name,
     version: customerio_ios_version,
     products: [],
-    subspecs: { "apn" => %w[MessagingPushAPN], "fcm" => %w[MessagingPushFCM], "carousel" => %w[MessagingPushCarousel] }
+    subspecs: { "apn" => %w[MessagingPushAPN], "fcm" => %w[MessagingPushFCM] }
   )
 end
