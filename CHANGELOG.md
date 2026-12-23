@@ -1,3 +1,9 @@
+## [8.3.0](https://github.com/customerio/customerio-reactnative/compare/8.2.1...8.3.0) (2026-12-23)
+
+### Features
+
+* **push:** support push carousels ([#734](https://github.com/customerio/customerio-reactnative/issues/734)) ([302a0bb](https://github.com/customerio/customerio-reactnative/commit/302a0bb0ce27cd83e4d1f3564966448e6c308ca6))
+
 ## [8.2.1](https://github.com/customerio/customerio-reactnative/compare/8.2.0...8.2.1) (2026-12-23)
 
 ### Bug Fixes
