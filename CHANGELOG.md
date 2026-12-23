@@ -1,3 +1,9 @@
+## [8.2.1](https://github.com/customerio/customerio-reactnative/compare/8.2.0...8.2.1) (2026-12-23)
+
+### Bug Fixes
+
+* apply flushAt and flushInterval on Android ([#730](https://github.com/customerio/customerio-reactnative/issues/730)) ([af12d29](https://github.com/customerio/customerio-reactnative/commit/af12d29748d5f9f8254ff83c79852e1fa0bd380a))
+
 ## [8.2.0](https://github.com/customerio/customerio-reactnative/compare/8.1.1...8.2.0) (2026-12-11)
 
 ### Features
