@@ -13,7 +13,8 @@
 #   RN_CLI_VERSION       @react-native-community/cli version that runs `init` (default 20.2.0)
 #   CIO_IOS_INTEGRATION  swiftpm (default): convert to React Native's Swift Package Manager mode;
 #                        cocoapods: keep CocoaPods, add a rich push extension with
-#                        customerio-reactnative-richpush/apn, and run `pod install`
+#                        customerio-reactnative-richpush/apn and a push carousel extension, and run
+#                        `pod install`
 #   CIO_USE_FRAMEWORKS   cocoapods only: none (default), static or dynamic, as USE_FRAMEWORKS
 #   CIO_PUSH_PROVIDER    none (default), apn or fcm, plus fcm-core on cocoapods: swiftpm sets
 #                        customerio_push_provider in android/gradle.properties, cocoapods names the 7.x subspec
@@ -163,6 +164,7 @@ if [[ "$INTEGRATION" == swiftpm ]]; then
   container=(-project "ios/$APP_NAME.xcodeproj")
 else
   bundle exec ruby "$REPO_ROOT/scripts/add_ios_notification_service_extension.rb" "$host" "$APP_NAME"
+  bundle exec ruby "$REPO_ROOT/scripts/add_ios_push_carousel_extension.rb" "$host" "$APP_NAME"
   if [[ "$SECOND_APP_TARGET" == 1 ]]; then
     bundle exec ruby "$REPO_ROOT/scripts/add_ios_second_app_target.rb" "$host" "$APP_NAME"
   fi
@@ -371,6 +373,12 @@ if [[ "$INTEGRATION" == cocoapods ]]; then
   # grep -c reads all of nm's output; `grep -q` would stop early and fail the pipeline under pipefail.
   if [[ "$(nm -U "$extension" | grep -c 'CioMessagingPushAPN')" == 0 ]]; then
     echo "error: NotificationService doesn't link MessagingPushAPN" >&2
+    exit 1
+  fi
+  # Without UserNotificationsUI linked, the push carousel extension crashes on launch, which the build doesn't show.
+  carousel="$app/PlugIns/PushCarouselContentExtension.appex/PushCarouselContentExtension"
+  if [[ "$(otool -L "$carousel" | grep -c UserNotificationsUI)" == 0 ]]; then
+    echo "error: PushCarouselContentExtension doesn't link UserNotificationsUI" >&2
     exit 1
   fi
 fi

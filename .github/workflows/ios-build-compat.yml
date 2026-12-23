@@ -2,8 +2,8 @@ name: iOS build compatibility
 
 # Builds a stock React Native template app against the packed SDK both ways it installs on iOS: React
 # Native's Swift Package Manager mode, and CocoaPods (customerio-ios still comes from its Swift package,
-# with a rich push extension on customerio-reactnative-richpush). The example app carries extra setup;
-# this is what a customer's app looks like after following the README.
+# with a rich push extension on customerio-reactnative-richpush and a push carousel extension). The example
+# app carries extra setup; this is what a customer's app looks like after following the README.
 on:
   pull_request:
     paths:
@@ -12,6 +12,8 @@ on:
       - 'src/specs/**'
       - '*.podspec'
       - 'scripts/add_ios_notification_service_extension.rb'
+      - 'scripts/add_ios_push_carousel_extension.rb'
+      - 'example/ios/PushCarouselContentExtension/*'
       - 'scripts/add_ios_second_app_target.rb'
       - 'scripts/test_extension_pin_resolution.sh'
       - 'example/scripts/setup_ios_project.rb'

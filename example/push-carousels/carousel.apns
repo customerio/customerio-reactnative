@@ -1,0 +1,57 @@
+{
+  "Simulator Target Bundle": "io.customer.ami",
+  "CIO": {
+    "push": {
+      "carousel": {
+        "v": 1,
+        "cards": [
+          {
+            "id": "p-1",
+            "image": "https://placehold.co/1024x512/4F46E5/FFFFFF/png?text=Card+1",
+            "title": "Summer sneakers",
+            "subtitle": "New this week",
+            "link": "amiapp-reactnative-apns://settings"
+          },
+          {
+            "id": "p-2",
+            "image": "https://placehold.co/1024x512/059669/FFFFFF/png?text=Card+2",
+            "title": "Rain jackets ☔ & <more>",
+            "subtitle": "Up to 30% off — today only",
+            "link": "amiapp-reactnative-apns://inbox-messages"
+          },
+          {
+            "id": "p-3",
+            "image": "https://placehold.co/1024x512/DC2626/FFFFFF/png?text=Card+3",
+            "title": "Weekend bags",
+            "link": "amiapp-reactnative-apns://visual-inbox"
+          },
+          {
+            "id": "p-4",
+            "image": "https://placehold.co/1024x512/D97706/FFFFFF/png?text=Card+4",
+            "subtitle": "No title on this card"
+          },
+          {
+            "id": "p-5",
+            "image": "https://placehold.co/1024x512/0891B2/FFFFFF/png?text=Card+5",
+            "title": "Café crème",
+            "subtitle": "Ünïcode and \"quotes\"",
+            "link": "amiapp-reactnative-apns://settings"
+          }
+        ]
+      },
+      "image": "https://placehold.co/1024x512/111827/FFFFFF/png?text=Fallback",
+      "link": "amiapp-reactnative-apns://home"
+    }
+  },
+  "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+  "CIO-Delivery-Token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "aps": {
+    "alert": {
+      "body": "Press and hold to browse 5 picks",
+      "title": "This week's picks"
+    },
+    "category": "io.customer.push.carousel.v1",
+    "mutable-content": 1,
+    "sound": "default"
+  }
+}

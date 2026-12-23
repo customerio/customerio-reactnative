@@ -1,0 +1,2 @@
+#include "apn/Common.xcconfig"
+PROVISIONING_PROFILE_SPECIFIER=match AdHoc io.customer.ami.pushcarousel
