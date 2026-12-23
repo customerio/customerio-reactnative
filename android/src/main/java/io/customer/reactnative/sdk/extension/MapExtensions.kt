@@ -17,6 +17,21 @@ internal inline fun <reified V> Map<String, Any?>?.getTypedValue(key: String): V
     return this?.get(key) as? V
 }
 
+// Retrieves an Int from the map. JS numbers cross the bridge as Double, so a direct `as? Int`
+// cast returns null; read the value as Number and convert it instead.
+internal fun Map<String, Any?>?.getIntValue(key: String): Int? {
+    return getTypedValue<Number>(key)?.toInt()
+}
+
+// Retrieves a flush interval in whole seconds. A value at or below 0 (or not a number) is ignored, so
+// the SDK default applies, and a sub-second value rounds up to 1: iOS accepts fractions, and an
+// interval of 0 would stop periodic flushing on Android.
+internal fun Map<String, Any?>?.getFlushIntervalSeconds(key: String): Int? {
+    val seconds = getTypedValue<Number>(key)?.toDouble() ?: return null
+    if (seconds.isNaN() || seconds <= 0) return null
+    return maxOf(1, seconds.toInt())
+}
+
 /**
  * Converts Kotlin Map to WritableMap for React Native, handling nested maps/arrays recursively.
  * Long values are converted to Double since JavaScript doesn't have type Long.
