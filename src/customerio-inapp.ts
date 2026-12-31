@@ -173,6 +173,25 @@ class CustomerIOInAppMessaging implements NativeInAppSpec {
   }
 
   /**
+   * Holds queued popups, including one still loading, until `resumeMessageDisplay` is called or
+   * the app's process ends. Doesn't close a popup that is already open. Inline messages and the
+   * inbox are not affected.
+   *
+   * Call it after `CustomerIO.initialize` has finished. To start with popups paused, set
+   * `inApp.messageDisplayPaused` in the config instead.
+   */
+  pauseMessageDisplay() {
+    nativeModule.pauseMessageDisplay();
+  }
+
+  /**
+   * Lets popups show again, starting with any queued for the current screen.
+   */
+  resumeMessageDisplay() {
+    nativeModule.resumeMessageDisplay();
+  }
+
+  /**
    * Overrides the color scheme used to render in-app messages.
    *
    * Takes effect immediately: messages already on screen — inline views included — are

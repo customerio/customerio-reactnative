@@ -100,6 +100,16 @@ public class NativeMessagingInApp: NSObject {
         MessagingInApp.shared.dismissMessage()
     }
 
+    @objc(pauseMessageDisplay)
+    public func pauseMessageDisplay() {
+        MessagingInApp.shared.pauseMessageDisplay()
+    }
+
+    @objc(resumeMessageDisplay)
+    public func resumeMessageDisplay() {
+        MessagingInApp.shared.resumeMessageDisplay()
+    }
+
     /// Overrides the color scheme used to render in-app messages.
     ///
     /// Receives the raw value of the JavaScript `CioColorScheme`, since the enum itself cannot

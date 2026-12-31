@@ -82,6 +82,11 @@ export type CioConfig = {
      */
     colorScheme?: CioColorScheme;
     /**
+     * Starts with popups paused until `CustomerIO.inAppMessaging.resumeMessageDisplay` is called.
+     * Inline messages and the inbox are not affected. Defaults to `false`.
+     */
+    messageDisplayPaused?: boolean;
+    /**
      * Accessibility labels for the Visual Notification Inbox. Optional; an omitted label leaves
      * that element unlabeled rather than falling back to English.
      */

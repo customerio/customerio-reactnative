@@ -88,6 +88,14 @@ class NativeMessagingInAppModule(
         inAppMessagingModule?.dismissMessage()
     }
 
+    override fun pauseMessageDisplay() {
+        inAppMessagingModule?.pauseMessageDisplay()
+    }
+
+    override fun resumeMessageDisplay() {
+        inAppMessagingModule?.resumeMessageDisplay()
+    }
+
     // Nullable like every other argument-taking override here, and for the same reason: Codegen
     // declares the parameter non-null, so a non-null Kotlin type would throw
     // `Intrinsics.checkNotNullParameter` before the body runs when JavaScript passes null — which
@@ -352,6 +360,9 @@ class NativeMessagingInAppModule(
                     setEventListener(eventListener = ReactInAppEventListener.instance)
                     colorSchemeFromConfig(config)?.let { colorScheme ->
                         setColorScheme(colorScheme)
+                    }
+                    config.getTypedValue<Boolean>(Keys.Config.MESSAGE_DISPLAY_PAUSED)?.let { paused ->
+                        setMessageDisplayPaused(paused)
                     }
                     modalPresentationFromConfig(config)?.let { modalPresentation ->
                         setModalPresentation(modalPresentation)
