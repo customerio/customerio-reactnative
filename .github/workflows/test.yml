@@ -50,7 +50,8 @@ jobs:
       - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
         with:
           ruby-version: ${{ matrix.ruby }}
-      - run: gem install xcodeproj --no-document
+      # xcodeproj 1.29.0 needs Ruby 2.7, so 2.6 stays on the last version that supports it.
+      - run: gem install xcodeproj --no-document ${{ matrix.ruby == '2.6' && '--version 1.28.1' || '' }}
       # The podspec test evaluates customerio-reactnative.podspec with CocoaPods (skipped without it).
       - if: matrix.ruby != '2.6'
         run: gem install cocoapods --no-document
