@@ -112,7 +112,6 @@ public class NativeMessagingInApp: NSObject {
         MessagingInApp.shared.resumeMessageDisplay()
     }
 
-    /// Logs an error and returns false when in-app messaging isn't set up, so `method` is ignored.
     private func ensureInitialized(for method: String) -> Bool {
         guard MessagingInApp.shared.hasBeenInitialized else {
             logger.error(
