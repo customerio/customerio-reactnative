@@ -1,3 +1,9 @@
+## [8.4.0](https://github.com/customerio/customerio-reactnative/compare/8.3.1...8.4.0) (2027-01-01)
+
+### Features
+
+* **in-app:** let apps pause and resume popups ([#740](https://github.com/customerio/customerio-reactnative/issues/740)) ([5fe7ff0](https://github.com/customerio/customerio-reactnative/commit/5fe7ff0f03af9bab44df0e3891415b0c8172f343))
+
 ## [8.3.1](https://github.com/customerio/customerio-reactnative/compare/8.3.0...8.3.1) (2026-12-31)
 
 ### Bug Fixes
