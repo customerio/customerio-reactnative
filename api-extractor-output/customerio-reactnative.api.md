@@ -48,6 +48,7 @@ export type CioConfig = {
     inApp?: {
         siteId?: string;
         colorScheme?: CioColorScheme;
+        messageDisplayPaused?: boolean;
         notificationInboxAccessibilityLabels?: NotificationInboxAccessibilityLabels;
         android?: {
             modalPresentation?: ModalPresentationAndroid;
@@ -162,9 +163,11 @@ export class CustomerIOGeofence implements NativeGeofenceSpec {
 export class CustomerIOInAppMessaging implements NativeInAppSpec {
     dismissMessage(): void;
     inbox(): NotificationInbox;
+    pauseMessageDisplay(): void;
     // (undocumented)
     registerEventsListener(listener: (event: InAppMessageEvent) => void): EventSubscription;
     registerInboxEventListener(listener: (event: InboxMessageEvent) => void): EventSubscription;
+    resumeMessageDisplay(): void;
     setColorScheme(colorScheme: CioColorScheme): void;
 }
 

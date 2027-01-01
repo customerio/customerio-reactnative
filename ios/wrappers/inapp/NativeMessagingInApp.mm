@@ -65,6 +65,16 @@ RCT_EXPORT_MODULE()
   [_swiftBridge dismissMessage];
 }
 
+- (void)pauseMessageDisplay {
+  [self assertBridgeAvailable:@"during pauseMessageDisplay"];
+  [_swiftBridge pauseMessageDisplay];
+}
+
+- (void)resumeMessageDisplay {
+  [self assertBridgeAvailable:@"during resumeMessageDisplay"];
+  [_swiftBridge resumeMessageDisplay];
+}
+
 // Signature matches the Codegen protocol, which declares the argument nonnull. ObjC does not
 // enforce that at runtime, so a JavaScript null still arrives here as nil and is forwarded; the
 // Swift side takes an optional and reports it rather than trapping.

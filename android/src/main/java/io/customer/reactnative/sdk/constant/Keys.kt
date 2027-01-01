@@ -16,6 +16,7 @@ internal object Keys {
         const val CDN_HOST = "cdnHost"
         const val NOTIFICATION_INBOX_ACCESSIBILITY_LABELS = "notificationInboxAccessibilityLabels"
         const val COLOR_SCHEME = "colorScheme"
+        const val MESSAGE_DISPLAY_PAUSED = "messageDisplayPaused"
         const val ANDROID = "android"
         const val MODAL_PRESENTATION = "modalPresentation"
         // Push messaging
