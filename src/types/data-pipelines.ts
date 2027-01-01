@@ -84,6 +84,10 @@ export type CioConfig = {
     /**
      * Starts with popups paused until `CustomerIO.inAppMessaging.resumeMessageDisplay` is called.
      * Inline messages and the inbox are not affected. Defaults to `false`.
+     *
+     * Only the first `initialize` in the app's process reads this. If JavaScript starts again in the
+     * same process, such as after a reload, the earlier pause state stays. Call
+     * `pauseMessageDisplay` or `resumeMessageDisplay` after `initialize` to set a known state.
      */
     messageDisplayPaused?: boolean;
     /**

@@ -89,12 +89,22 @@ class NativeMessagingInAppModule(
     }
 
     override fun pauseMessageDisplay() {
-        inAppMessagingModule?.pauseMessageDisplay()
+        requireInAppModule("pauseMessageDisplay")?.pauseMessageDisplay()
     }
 
     override fun resumeMessageDisplay() {
-        inAppMessagingModule?.resumeMessageDisplay()
+        requireInAppModule("resumeMessageDisplay")?.resumeMessageDisplay()
     }
+
+    // Returns the in-app module, or null after logging that the call to [method] was ignored.
+    private fun requireInAppModule(method: String): ModuleMessagingInApp? =
+        inAppMessagingModule ?: run {
+            logger.error(
+                "In-app messaging is not available, so $method was ignored. " +
+                    "Ensure CustomerIO SDK is initialized with the inApp configuration."
+            )
+            null
+        }
 
     // Nullable like every other argument-taking override here, and for the same reason: Codegen
     // declares the parameter non-null, so a non-null Kotlin type would throw

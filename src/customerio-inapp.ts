@@ -186,6 +186,8 @@ class CustomerIOInAppMessaging implements NativeInAppSpec {
 
   /**
    * Lets popups show again, starting with any queued for the current screen.
+   *
+   * Call it after `CustomerIO.initialize` has finished.
    */
   resumeMessageDisplay() {
     nativeModule.resumeMessageDisplay();

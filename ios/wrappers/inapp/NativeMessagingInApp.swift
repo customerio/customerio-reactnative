@@ -102,12 +102,25 @@ public class NativeMessagingInApp: NSObject {
 
     @objc(pauseMessageDisplay)
     public func pauseMessageDisplay() {
+        guard ensureInitialized(for: "pauseMessageDisplay") else { return }
         MessagingInApp.shared.pauseMessageDisplay()
     }
 
     @objc(resumeMessageDisplay)
     public func resumeMessageDisplay() {
+        guard ensureInitialized(for: "resumeMessageDisplay") else { return }
         MessagingInApp.shared.resumeMessageDisplay()
+    }
+
+    /// Logs an error and returns false when in-app messaging isn't set up, so `method` is ignored.
+    private func ensureInitialized(for method: String) -> Bool {
+        guard MessagingInApp.shared.hasBeenInitialized else {
+            logger.error(
+                "In-app messaging is not available, so \(method) was ignored. Ensure CustomerIO SDK is initialized with the inApp configuration."
+            )
+            return false
+        }
+        return true
     }
 
     /// Overrides the color scheme used to render in-app messages.
